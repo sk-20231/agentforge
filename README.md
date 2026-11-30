@@ -464,19 +464,23 @@ The faithfulness score comes from an LLM judge, so the judge is measured too. [`
 
 **Most reference labels are not human labels yet.** An AI assistant gave 55 of the 60 (`labelled_by: "ai"`); for the written cases the label is the error that was planted on purpose. A human reviewed the 5 cases where the judge and the AI label disagreed (`labelled_by: "human"`): 4 labels stayed and 1 changed to "faithful". So the numbers below show how well the judge finds known errors. They do not show agreement with people. `--label-gold` replaces the labels with human ones, and the report prints who labelled.
 
-Reporting half, 32 cases × 3 runs, `gpt-4o-mini` at temperature 0, judge prompt never tuned on either half:
+The judge checks the answer claim by claim: it lists each claim, marks each one as supported or not, and only then gives the verdict. The first judge asked for one overall verdict. It was measured first, then replaced; the new prompt was written against the tuning half only and run once on the reporting half.
 
-| | Judge: faithful | Judge: unfaithful | Judge failed |
-|---|---|---|---|
-| **Reference: faithful (23)** | 23 | 0 | 0 |
-| **Reference: unfaithful (9)** | 1 | 8 | 0 |
+Reporting half, 32 cases × 3 runs, `gpt-4o-mini` at temperature 0:
 
-- **Cohen's kappa 0.92** (95% bootstrap interval 0.71 to 1.00; the interval is wide because the set is small). Raw agreement 97%. Target: kappa ≥ 0.6.
-- **Unfaithful answers the judge passed: 1 of 9 (11%).** Faithful answers it flagged: 0 of 23.
-- Every case got the same verdict in all 3 runs.
-- The other half gives the same picture: kappa 0.77, 3 of 12 unfaithful answers passed, 0 of 16 faithful answers flagged.
+| | Overall-verdict judge (before) | Claim-by-claim judge (now) |
+|---|---|---|
+| Cohen's kappa (95% bootstrap interval) | 0.92 (0.71 to 1.00) | **0.93** (0.73 to 1.00) |
+| Unfaithful answers the judge passed | 1 of 9 | **0 of 9** |
+| Faithful answers the judge flagged | 0 of 23 | 1 of 23 |
+| Judge failures | 0 | 0 |
+| Same verdict in all 3 runs | 100% of cases | 100% of cases |
 
-**What the misses have in common:** all 4 are a few unsupported words inside an otherwise correct answer (a state name the chunks never give, "must sign in at reception", "in the office" where the chunk says "online", a conclusion introduced with "so"). The judge caught every changed number. Its mistakes all go one way, so the faithfulness score in CI can be too high and is not too low.
+- The intervals are wide because the set is small. Target: kappa ≥ 0.6.
+- **Tuning half (28 cases):** kappa 0.77 → 1.00; unfaithful answers passed 3 of 12 → 0 of 12; faithful answers flagged 0 of 16 → 0 of 16. This half was used to write the prompt, so it is not the number to quote.
+- **What the old judge missed:** all 4 misses were a few unsupported words inside an otherwise correct answer (a state name the chunks never give, "must sign in at reception", "in the office" where the chunk says "online", a conclusion introduced with "so"). Its mistakes all went one way, so the faithfulness score was too kind. The new judge catches all 4.
+- **The one answer the new judge flags** concludes that a stipend "for ergonomic furniture" can pay for a treadmill desk. The human reviewer called that a fair reading; the judge calls it a permission the chunks do not state. It is a real borderline case, and it is left as a disagreement.
+- **Effect on the CI score:** on the 30 eval questions the stricter judge gives 97% faithful (29 of 30), where the old judge gave 100%. The answer it flags adds two reasons for a rule that the handbook does not give.
 
 ---
 

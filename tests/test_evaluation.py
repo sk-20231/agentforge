@@ -272,3 +272,19 @@ class TestScoreFaithfulness:
         result = score_faithfulness("Q", "A", self.CHUNKS)
         assert result["faithful"] is False
         assert result["error"] == "bad_verdict"
+
+    # ---- issue #95: the judge lists claims before it gives the verdict ----
+
+    @patch("openai.OpenAI")
+    def test_a_reply_with_a_claim_list_is_read_by_its_verdict(self, mock_openai_cls):
+        self._reply(mock_openai_cls, (
+            '{"claims": [{"claim": "dogs are loyal", "supported": true},'
+            ' {"claim": "dogs fly", "supported": false}],'
+            ' "faithful": false, "reason": "dogs fly is not in the chunks"}'))
+        result = score_faithfulness("Q", "A", self.CHUNKS)
+        assert result == {"faithful": False,
+                          "reason": "dogs fly is not in the chunks", "error": None}
+
+    def test_the_prompt_asks_for_the_claims_before_the_verdict(self):
+        from agentforge.evaluation import FAITHFULNESS_JUDGE_PROMPT as prompt
+        assert 0 < prompt.index('"claims"') < prompt.index('"faithful": true or false')

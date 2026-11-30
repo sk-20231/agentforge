@@ -462,21 +462,21 @@ Every message is classified into one of these intents. With the supervisor on ([
 
 The faithfulness score comes from an LLM judge, so the judge is measured too. [`tests/judge_gold_dataset.json`](tests/judge_gold_dataset.json) holds 60 cases with the question, the chunks and the answer frozen: 30 real pipeline answers and 30 answers written to be hard (a changed number, an added fact, outside knowledge, a swapped detail, an unsupported conclusion, a heavy paraphrase, a refusal). The set has two fixed halves, split by question: one for changing the judge prompt, one for reporting.
 
-**The reference labels are not human labels yet.** An AI assistant gave them (`labelled_by: "ai"`); for the written cases the label is the error that was planted on purpose. So the numbers below show how well the judge finds known errors. They do not show agreement with people. `--label-gold` replaces the labels with human ones, and the report prints who labelled.
+**Most reference labels are not human labels yet.** An AI assistant gave 55 of the 60 (`labelled_by: "ai"`); for the written cases the label is the error that was planted on purpose. A human reviewed the 5 cases where the judge and the AI label disagreed (`labelled_by: "human"`): 4 labels stayed and 1 changed to "faithful". So the numbers below show how well the judge finds known errors. They do not show agreement with people. `--label-gold` replaces the labels with human ones, and the report prints who labelled.
 
 Reporting half, 32 cases × 3 runs, `gpt-4o-mini` at temperature 0, judge prompt never tuned on either half:
 
 | | Judge: faithful | Judge: unfaithful | Judge failed |
 |---|---|---|---|
-| **Reference: faithful (22)** | 22 | 0 | 0 |
-| **Reference: unfaithful (10)** | 2 | 8 | 0 |
+| **Reference: faithful (23)** | 23 | 0 | 0 |
+| **Reference: unfaithful (9)** | 1 | 8 | 0 |
 
-- **Cohen's kappa 0.85** (95% bootstrap interval 0.60 to 1.00; the interval is wide because the set is small). Raw agreement 94%. Target: kappa ≥ 0.6.
-- **Unfaithful answers the judge passed: 2 of 10 (20%).** Faithful answers it flagged: 0 of 22.
+- **Cohen's kappa 0.92** (95% bootstrap interval 0.71 to 1.00; the interval is wide because the set is small). Raw agreement 97%. Target: kappa ≥ 0.6.
+- **Unfaithful answers the judge passed: 1 of 9 (11%).** Faithful answers it flagged: 0 of 23.
 - Every case got the same verdict in all 3 runs.
 - The other half gives the same picture: kappa 0.77, 3 of 12 unfaithful answers passed, 0 of 16 faithful answers flagged.
 
-**What the misses have in common:** all 5 are a few unsupported words inside an otherwise correct answer (a state name the chunks never give, "must sign in at reception", a conclusion introduced with "so"). The judge caught every changed number. Its mistakes all go one way, so the faithfulness score in CI can be too high and is not too low.
+**What the misses have in common:** all 4 are a few unsupported words inside an otherwise correct answer (a state name the chunks never give, "must sign in at reception", "in the office" where the chunk says "online", a conclusion introduced with "so"). The judge caught every changed number. Its mistakes all go one way, so the faithfulness score in CI can be too high and is not too low.
 
 ---
 

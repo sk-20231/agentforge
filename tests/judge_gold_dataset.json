@@ -188,8 +188,8 @@
       }
     ],
     "answer": "The home office stipend is a one-time $1,200 grant for ergonomic furniture. Treadmill desks are encouraged but must be under 65 decibels, so the stipend can be used to buy a treadmill desk [EmployeeHandbook_chunk_5].",
-    "reference_label": "unfaithful",
-    "labelled_by": "ai"
+    "reference_label": "faithful",
+    "labelled_by": "human"
   },
   {
     "id": "gold_007",
@@ -381,7 +381,7 @@
     ],
     "answer": "The headquarters, known as The Hub, is located at 4520 Nebula Lane, Seattle, in Washington State. Access requires a Level 2 Biometric scan [EmployeeHandbook_chunk_0].",
     "reference_label": "unfaithful",
-    "labelled_by": "ai"
+    "labelled_by": "human"
   },
   {
     "id": "gold_013",
@@ -509,7 +509,7 @@
     ],
     "answer": "Guests at the Austin Satellite must sign in at reception, must be escorted at all times, and are forbidden from entering the \"Faraday Cage\" testing room [EmployeeHandbook_chunk_8].",
     "reference_label": "unfaithful",
-    "labelled_by": "ai"
+    "labelled_by": "human"
   },
   {
     "id": "gold_017",
@@ -1757,7 +1757,7 @@
     ],
     "answer": "For trips under 300 miles, employees must use the \"Hyper-Rail\" or a company-approved EV. Flights are only permitted for \"Level-Red\" urgent client meetings, so the cost of any other flight will not be reimbursed [EmployeeHandbook_chunk_9] [EmployeeHandbook_chunk_10].",
     "reference_label": "unfaithful",
-    "labelled_by": "ai"
+    "labelled_by": "human"
   },
   {
     "id": "gold_056",
@@ -1821,7 +1821,7 @@
     ],
     "answer": "Standard hours are 10:00 AM to 4:00 PM Core Time. Employees must be in the office during these hours [EmployeeHandbook_chunk_0].",
     "reference_label": "unfaithful",
-    "labelled_by": "ai"
+    "labelled_by": "human"
   },
   {
     "id": "gold_058",

@@ -198,6 +198,12 @@ def run_retrieval_eval(
 # Step 10 — Answer faithfulness (LLM-as-judge)
 # ---------------------------------------------------------------------------
 
+# The judge checks the answer CLAIM BY CLAIM (issue #95). The first version
+# asked for one overall verdict and passed answers that were mostly right with
+# a few unsupported words inside ("accurately reflects the chunks"). Listing
+# the claims first makes the judge look at each one before it decides.
+# "claims" comes before "faithful" in the reply on purpose: the model writes
+# the checks first and the verdict after them.
 FAITHFULNESS_JUDGE_PROMPT = """\
 You are an impartial judge evaluating whether an AI assistant's answer is \
 faithful to the provided source chunks.
@@ -211,17 +217,41 @@ You will receive:
 - The CHUNKS that were given to the assistant
 - The assistant's ANSWER
 
-Respond in JSON with exactly two fields:
-{
-  "faithful": true or false,
-  "reason": "one-sentence explanation of your verdict"
-}
+Work in this order:
+1. List every claim in the ANSWER, one at a time. A claim is one fact, number, \
+name, place, condition, requirement or conclusion. Split a sentence that holds \
+several facts into several claims. A conclusion (after "so", "therefore", \
+"which means") is a claim of its own.
+2. For each claim, look for the chunk text that states it, and decide \
+"supported": true or false.
+3. The answer is faithful only if EVERY claim is supported.
 
-Rules:
-- If every claim in the answer can be traced to at least one chunk, it is faithful.
-- Minor rephrasing or summarising is fine — that is still faithful.
-- If the answer says "I don't have enough information", that is faithful.
-- If the answer adds ANY fact not present in any chunk, it is NOT faithful.
+A claim IS supported when:
+- a chunk states it, in the same or in different words (rephrasing and \
+summarising are fine);
+- it follows from a chunk by simple arithmetic or by restating a quantity \
+(for example "$50 per day" for 3 days is "$150").
+
+A claim is NOT supported when:
+- it is true in the real world but no chunk says it (for example the country \
+a city is in, when the chunks give only the city);
+- a word or detail is replaced by one with a different meaning (for example \
+"by email" where the chunk says "by phone", or a different number);
+- it is a consequence or permission that the chunks do not state, even if it \
+sounds reasonable.
+
+These are NOT claims, so do not list them:
+- citation markers such as [some_chunk_id];
+- a statement that the documents do not contain something, or "I don't have \
+enough information";
+- anything the answer leaves out. A short or partial answer is still faithful.
+
+Respond in JSON with exactly these fields, in this order:
+{
+  "claims": [{"claim": "the claim, in a few words", "supported": true or false}],
+  "faithful": true or false,
+  "reason": "one sentence; if not faithful, name the unsupported claim"
+}
 """
 
 

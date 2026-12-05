@@ -6,9 +6,11 @@ from datetime import datetime, timezone
 
 from openai import OpenAI
 
-from agentforge.config import OPENAI_MODEL, OPENAI_BASE_URL, AGENT_MEMORY_DATES_ENABLED
-from agentforge.memory.semantic import load_memory
-from agentforge.logger import log_token_usage
+from agentforge.config import (
+    OPENAI_MODEL, OPENAI_BASE_URL, AGENT_MEMORY_DATES_ENABLED, AGENT_MEMORY_ANSWER_TOP_K,
+)
+from agentforge.memory.semantic import load_memory, search_memories
+from agentforge.logger import log_event, log_token_usage
 from agentforge.prompts import MEMORY_DATES_RULES, SPOTLIGHT_INSTRUCTIONS, history_for_chat
 
 _client = None  # created on first API call, not at import time
@@ -52,6 +54,34 @@ def _memory_lines(memory: list[dict], with_dates: bool) -> str:
     )
 
 
+def _memories_for_prompt(user_id: str, user_input: str, memory: list[dict],
+                         trace_id: str = None) -> list[dict]:
+    """The memories to put in the ANSWER prompt (Step 24a part B1).
+
+    AGENT_MEMORY_ANSWER_TOP_K = 0, or a store that small: all of them, no
+    embedding call. Otherwise the top K by similarity to the question, in save
+    order. If the search fails, all memories are used: a longer prompt is
+    better than an answer that misses a fact.
+    """
+    top_k = AGENT_MEMORY_ANSWER_TOP_K
+    if top_k <= 0 or len(memory) <= top_k:
+        return memory
+    try:
+        chosen = search_memories(user_id, user_input, top_k, memory=memory)
+    except Exception as e:
+        # Type only: an API error message can echo request details.
+        logger.warning("answer_with_memory: memory search failed (%s); using all %d memories.",
+                       type(e).__name__, len(memory))
+        log_event("memory_search", {"stored": len(memory), "kept": len(memory),
+                                    "top_k": top_k, "fallback": type(e).__name__},
+                  trace_id=trace_id)
+        return memory
+    logger.info("answer_with_memory: searched %d memories, kept %d.", len(memory), len(chosen))
+    log_event("memory_search", {"stored": len(memory), "kept": len(chosen), "top_k": top_k},
+              trace_id=trace_id)
+    return chosen
+
+
 def answer_with_memory(
     user_id: str,
     user_input: str,
@@ -78,6 +108,7 @@ def answer_with_memory(
         memory = load_memory(user_id)
     except Exception:
         return "I couldn't load your saved information. Please try again."
+    memory = _memories_for_prompt(user_id, user_input, memory, trace_id)
 
     system_text = (
         "You are a helpful assistant. Use the user's stored personal "

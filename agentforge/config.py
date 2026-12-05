@@ -126,6 +126,17 @@ AGENT_CONTEXT_COMPACTION_ENABLED = _env_flag("AGENT_CONTEXT_COMPACTION_ENABLED",
 # until the memory eval shows it helps; off = the prompt is unchanged.
 AGENT_MEMORY_DATES_ENABLED = _env_flag("AGENT_MEMORY_DATES_ENABLED", False)
 
+# MEMORY SEARCH IN THE ANSWER PIPELINE (Step 24a, part B1). 0 (the default) =
+# put EVERY stored memory in the ANSWER prompt, as before. N > 0 = when the user
+# has more than N memories, embed the question and put only the N most similar
+# ones in the prompt, shown in save order (so the save times above still work).
+# A store of N or fewer memories is sent whole, with no extra embedding call.
+# WHY: the prompt grew with the store without a limit (3,190 tokens at 201
+# memories, 6,319 with save times). Cost of N > 0: one embedding call per
+# ANSWER turn. Risk: a broad question ("what do you know about me?") can need
+# more than N facts. If the search fails, all memories are sent (fail safe).
+AGENT_MEMORY_ANSWER_TOP_K = max(0, int(os.environ.get("AGENT_MEMORY_ANSWER_TOP_K", "0")))
+
 # Master switch. On by default, but a no-op unless `transformers`/`torch` are installed.
 AGENT_GUARDRAIL_ENABLED = _env_flag("AGENT_GUARDRAIL_ENABLED", True)
 # Which local injection classifier to load (a HuggingFace repo id, downloaded once,

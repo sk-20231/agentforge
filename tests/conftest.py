@@ -50,6 +50,7 @@ def _redirect_runtime_paths(tmp_path, monkeypatch):
     # Same again for the memory-dates prompt (Step 24a part A): tests see the
     # default (off) unless they turn it on themselves.
     monkeypatch.setattr("agentforge.memory.response.AGENT_MEMORY_DATES_ENABLED", False)
+    monkeypatch.setattr("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 0)
 
 
 @pytest.fixture(autouse=True)

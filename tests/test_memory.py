@@ -13,7 +13,9 @@ from agentforge.memory.semantic import (
     save_memory,
     cosine_similarity,
     get_relevant_memories,
+    search_memories,
     store_memory,
+    top_k_in_save_order,
     _get_user_memory_file,
 )
 
@@ -159,3 +161,70 @@ class TestStoreMemory:
         ])
         with patch("agentforge.memory.semantic.get_embedding", return_value=[0.0, 1.0]):
             assert get_relevant_memories("u", "q", top_k=2) == ["new", "old"]
+
+
+class TestSearchMemories:
+    """search_memories / top_k_in_save_order (Step 24a part B1)."""
+
+    # Similarity to the query [1, 0]: m1 0.0, m2 1.0, m3 ~0.71, m4 ~0.99, m5 -1.0
+    STORE = [
+        {"id": "m1", "text": "one", "embedding": [0.0, 1.0]},
+        {"id": "m2", "text": "two", "embedding": [1.0, 0.0]},
+        {"id": "m3", "text": "three", "embedding": [1.0, 1.0]},
+        {"id": "m4", "text": "four", "embedding": [1.0, 0.1]},
+        {"id": "m5", "text": "five", "embedding": [-1.0, 0.0]},
+    ]
+
+    def test_top_k_keeps_save_order_not_score_order(self):
+        chosen = top_k_in_save_order(self.STORE, [1.0, 0.0], 3)
+        # Best three are m2 > m4 > m3; returned in file order.
+        assert [m["id"] for m in chosen] == ["m2", "m3", "m4"]
+
+    def test_top_k_returns_full_items(self):
+        chosen = top_k_in_save_order(self.STORE, [1.0, 0.0], 1)
+        assert chosen == [self.STORE[1]]
+
+    def test_equal_scores_keep_the_earlier_memory(self):
+        store = [{"text": "a", "embedding": [1.0, 0.0]},
+                 {"text": "b", "embedding": [1.0, 0.0]},
+                 {"text": "c", "embedding": [1.0, 0.0]}]
+        assert [m["text"] for m in top_k_in_save_order(store, [1.0, 0.0], 2)] == ["a", "b"]
+
+    def test_zero_vector_does_not_crash(self):
+        store = [{"text": "zero", "embedding": [0.0, 0.0]},
+                 {"text": "good", "embedding": [1.0, 0.0]}]
+        assert [m["text"] for m in top_k_in_save_order(store, [1.0, 0.0], 1)] == ["good"]
+
+    @pytest.mark.parametrize("top_k", [0, -1, 5, 10])
+    def test_small_store_or_no_limit_returns_all_without_embedding(self, top_k, temp_memory_dir):
+        save_memory("u", self.STORE)
+        with patch("agentforge.memory.semantic.get_embedding") as emb:
+            assert search_memories("u", "q", top_k) == self.STORE
+        emb.assert_not_called()
+
+    def test_large_store_is_searched_once(self, temp_memory_dir):
+        save_memory("u", self.STORE)
+        with patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]) as emb:
+            chosen = search_memories("u", "  my question  ", 2)
+        emb.assert_called_once_with("my question")
+        assert [m["id"] for m in chosen] == ["m2", "m4"]
+
+    def test_given_memory_is_used_without_reading_the_file(self, temp_memory_dir):
+        with patch("agentforge.memory.semantic.load_memory") as load, \
+             patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]):
+            chosen = search_memories("u", "q", 1, memory=self.STORE)
+        load.assert_not_called()
+        assert [m["id"] for m in chosen] == ["m2"]
+
+    def test_blank_query_returns_all_and_makes_no_call(self, temp_memory_dir):
+        with patch("agentforge.memory.semantic.get_embedding") as emb:
+            assert search_memories("u", "   ", 2, memory=self.STORE) == self.STORE
+        emb.assert_not_called()
+
+    def test_empty_store(self, temp_memory_dir):
+        assert search_memories("nobody", "q", 3) == []
+
+    def test_embedding_error_is_raised_to_the_caller(self, temp_memory_dir):
+        with patch("agentforge.memory.semantic.get_embedding", side_effect=RuntimeError("down")):
+            with pytest.raises(RuntimeError):
+                search_memories("u", "q", 2, memory=self.STORE)

@@ -633,13 +633,25 @@ Classify the user's intent into ONE of the following:
 - ANSWER → informational response answerable from the model's own knowledge
   (history, definitions, explanations). Do NOT use ANSWER if the query needs
   current/real-time data — use ACT instead.
-- IGNORE → greetings or small talk
-- RESPOND_WITH_MEMORY → answer should use previously stored personal information
+- IGNORE → ONLY a greeting, thanks, goodbye or small talk that asks nothing and
+  states no lasting fact ("hi", "thanks", "ok cool"). A message that asks a
+  question is NEVER IGNORE.
+- RESPOND_WITH_MEMORY → the user ASKS about themselves: their own facts,
+  preferences, history, or what you know or remember about them. Use it even
+  when you cannot tell whether anything was stored — the answer may then be
+  that you do not know. A question is never REMEMBER.
+  RESPOND_WITH_MEMORY examples:
+  - "What is my name?"
+  - "Which team do I support?"
+  - "Do I have any pets?"
+  - "do you remember where I went to school?"
 - DOCS_QA → user wants an answer from uploaded/ingested documents (e.g. "what does the document say about X", "according to the docs", "search my files for")
 
 Rules for memory:
 - Save ONLY long-term stable facts (likes, dislikes, preferences, traits)
 - Do NOT save temporary interests or one-time actions
+- A statement that CHANGES or REPLACES an earlier fact is also REMEMBER, even
+  when it starts with words such as "actually", "now", "again" or "no longer"
 - memory_candidate MUST be a plain text STRING, not a JSON object
 - Combine multiple facts into a single sentence if needed
 
@@ -648,6 +660,8 @@ Examples to SAVE (as plain text strings):
 - "I prefer Indian food"
 - "I work as a backend engineer"
 - "I live in MN, USA. I am a caucasian male. I like playing soccer and playing in a band."
+- "I switched from Android to an iPhone."
+- "We had a baby last month, so I am a parent now."
 
 Examples NOT to save:
 - I watched a movie yesterday

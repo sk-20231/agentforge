@@ -186,3 +186,100 @@ def test_memory_dates_setting_is_off_by_default(monkeypatch):
     no_dotenv.load_dotenv = lambda *args, **kwargs: False
     monkeypatch.setitem(sys.modules, "dotenv", no_dotenv)
     assert runpy.run_path(config.__file__)["AGENT_MEMORY_DATES_ENABLED"] is False
+
+
+# ---------- Memory search in the ANSWER prompt (Step 24a part B1, AGENT_MEMORY_ANSWER_TOP_K) ----------
+
+def _store(n):
+    """n memories; memory i has embedding [i, 1] so the query [1, 0] prefers later ones."""
+    return [{"id": f"m{i}", "created_at": f"2026-12-05T10:00:{i:02d}+00:00",
+             "text": f"fact {i}", "embedding": [float(i), 1.0]} for i in range(n)]
+
+
+def _memory_message(mock_client):
+    return _system_messages(mock_client)[1]
+
+
+@patch("agentforge.memory.response._client")
+def test_top_k_zero_sends_every_memory_and_makes_no_embedding_call(mock_client, temp_memory_dir):
+    save_memory("u", _store(30))
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    with patch("agentforge.memory.semantic.get_embedding") as emb:
+        answer_with_memory("u", "question")
+    emb.assert_not_called()
+    assert all(f"fact {i}" in _memory_message(mock_client) for i in range(30))
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 10)
+@patch("agentforge.memory.response._client")
+def test_small_store_is_sent_whole_without_a_search(mock_client, temp_memory_dir):
+    save_memory("u", _store(10))
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    with patch("agentforge.memory.semantic.get_embedding") as emb:
+        answer_with_memory("u", "question")
+    emb.assert_not_called()
+    assert all(f"fact {i}" in _memory_message(mock_client) for i in range(10))
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_DATES_ENABLED", True)
+@patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 3)
+@patch("agentforge.memory.response._client")
+def test_large_store_sends_only_the_top_k_in_save_order_with_dates(mock_client, temp_memory_dir):
+    store = _store(6)
+    # Put the best match FIRST in the file, to prove the prompt keeps file order.
+    store[0]["embedding"] = [100.0, 0.0]
+    save_memory("u", store)
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    with patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]):
+        answer_with_memory("u", "question")
+    assert _memory_message(mock_client) == (
+        "Known information about the user:\n"
+        "- [2026-12-05 10:00:00 UTC] fact 0\n"
+        "- [2026-12-05 10:00:04 UTC] fact 4\n"
+        "- [2026-12-05 10:00:05 UTC] fact 5"
+    )
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 3)
+@patch("agentforge.memory.response._client")
+def test_search_is_logged_with_counts_only(mock_client, temp_memory_dir):
+    save_memory("u", _store(6))
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    with patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]), \
+         patch("agentforge.memory.response.log_event") as log:
+        answer_with_memory("u", "my secret question", trace_id="t1")
+    log.assert_called_once_with("memory_search", {"stored": 6, "kept": 3, "top_k": 3},
+                                trace_id="t1")
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 3)
+@patch("agentforge.memory.response._client")
+def test_search_failure_falls_back_to_every_memory(mock_client, temp_memory_dir):
+    save_memory("u", _store(6))
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    with patch("agentforge.memory.semantic.get_embedding", side_effect=RuntimeError("api down")), \
+         patch("agentforge.memory.response.log_event") as log:
+        result = answer_with_memory("u", "question", trace_id="t1")
+    assert result == "ok"
+    assert all(f"fact {i}" in _memory_message(mock_client) for i in range(6))
+    log.assert_called_once_with(
+        "memory_search",
+        {"stored": 6, "kept": 6, "top_k": 3, "fallback": "RuntimeError"}, trace_id="t1")
+
+
+@pytest.mark.parametrize("raw, expected", [(None, 0), ("10", 10), ("-5", 0)])
+def test_answer_top_k_setting(monkeypatch, raw, expected):
+    """Run config.py again with the variable set as given and no .env file loaded."""
+    import runpy
+    import sys
+    import types
+    from agentforge import config
+
+    if raw is None:
+        monkeypatch.delenv("AGENT_MEMORY_ANSWER_TOP_K", raising=False)
+    else:
+        monkeypatch.setenv("AGENT_MEMORY_ANSWER_TOP_K", raw)
+    no_dotenv = types.ModuleType("dotenv")
+    no_dotenv.load_dotenv = lambda *args, **kwargs: False
+    monkeypatch.setitem(sys.modules, "dotenv", no_dotenv)
+    assert runpy.run_path(config.__file__)["AGENT_MEMORY_ANSWER_TOP_K"] == expected

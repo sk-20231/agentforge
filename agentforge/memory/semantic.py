@@ -85,6 +85,48 @@ def get_relevant_memories(user_id: str, query: str, top_k: int = 3):
     return [text for _, text in scored[:top_k]]
 
 
+def top_k_in_save_order(memory: list[dict], query_embedding, top_k: int) -> list[dict]:
+    """The ``top_k`` memories most similar to ``query_embedding``, in save order.
+
+    Save order (the order in the file) is kept on purpose: the answer prompt
+    lists memories oldest first, and the "newer one wins" rule relies on it.
+    A tie in score keeps the earlier memory. Pure function: no API call.
+    """
+    if top_k <= 0 or len(memory) <= top_k:
+        return list(memory)
+    vectors = np.array([item["embedding"] for item in memory], dtype=float)
+    query = np.array(query_embedding, dtype=float)
+    norms = np.linalg.norm(vectors, axis=1) * np.linalg.norm(query)
+    scores = (vectors @ query) / np.where(norms == 0, 1.0, norms)
+    # Stable sort on the negative score: equal scores keep save order.
+    best = np.argsort(-scores, kind="stable")[:top_k]
+    return [memory[i] for i in sorted(best.tolist())]
+
+
+def search_memories(user_id: str, query: str, top_k: int,
+                    memory: list[dict] = None) -> list[dict]:
+    """Full memory items (text, id, created_at, ...) for ``query``, in save order.
+
+    - ``top_k`` <= 0, or a store of ``top_k`` memories or fewer: every memory,
+      with no embedding call.
+    - Otherwise: the ``top_k`` most similar memories (one embedding call).
+    - A blank ``query`` cannot be ranked, so every memory is returned rather
+      than dropping any.
+
+    ``memory`` lets a caller that already loaded the store skip a second read.
+    Errors from the embedding call are raised; the caller decides the fallback.
+    Unlike ``get_relevant_memories`` (text only, score order), this keeps the
+    whole item so the caller can show save times.
+    """
+    if memory is None:
+        memory = load_memory(user_id)
+    if top_k <= 0 or len(memory) <= top_k:
+        return list(memory)
+    if not query or not isinstance(query, str) or not query.strip():
+        return list(memory)
+    return top_k_in_save_order(memory, get_embedding(query.strip()), top_k)
+
+
 def store_memory(user_id: str, text: str):
     """Embed ``text`` and append it to the user's store.
 

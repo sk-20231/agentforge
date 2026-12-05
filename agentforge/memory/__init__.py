@@ -5,6 +5,7 @@ from agentforge.memory.semantic import (
     get_embedding,
     cosine_similarity,
     get_relevant_memories,
+    search_memories,
     store_memory,
 )
 from agentforge.memory.response import answer_with_memory

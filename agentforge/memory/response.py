@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from datetime import datetime, timezone
 
 from openai import OpenAI
 
-from agentforge.config import OPENAI_MODEL, OPENAI_BASE_URL
+from agentforge.config import OPENAI_MODEL, OPENAI_BASE_URL, AGENT_MEMORY_DATES_ENABLED
 from agentforge.memory.semantic import load_memory
 from agentforge.logger import log_token_usage
-from agentforge.prompts import SPOTLIGHT_INSTRUCTIONS, history_for_chat
+from agentforge.prompts import MEMORY_DATES_RULES, SPOTLIGHT_INSTRUCTIONS, history_for_chat
 
 _client = None  # created on first API call, not at import time
 
@@ -19,6 +20,36 @@ def _get_client():
     return _client
 
 logger = logging.getLogger(__name__)
+
+# Shown in place of the save time for a memory stored before memories had a
+# ``created_at`` field, or with a value that does not parse.
+MEMORY_DATE_UNKNOWN = "date unknown"
+
+
+def _saved_at_label(created_at) -> str:
+    """A memory's save time as ``YYYY-MM-DD HH:MM:SS UTC``, or MEMORY_DATE_UNKNOWN."""
+    if not created_at or not isinstance(created_at, str):
+        return MEMORY_DATE_UNKNOWN
+    try:
+        saved = datetime.fromisoformat(created_at)
+    except ValueError:
+        return MEMORY_DATE_UNKNOWN
+    if saved.tzinfo is not None:
+        saved = saved.astimezone(timezone.utc)
+    # A time without a zone is taken as UTC: store_memory always writes UTC.
+    return saved.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def _memory_lines(memory: list[dict], with_dates: bool) -> str:
+    """One ``- `` line per memory, in file order (which is save order).
+
+    ``with_dates`` False gives exactly the pre-Step-24a format.
+    """
+    if not with_dates:
+        return "\n".join(f"- {item['text']}" for item in memory)
+    return "\n".join(
+        f"- [{_saved_at_label(item.get('created_at'))}] {item['text']}" for item in memory
+    )
 
 
 def answer_with_memory(
@@ -48,19 +79,30 @@ def answer_with_memory(
     except Exception:
         return "I couldn't load your saved information. Please try again."
 
+    system_text = (
+        "You are a helpful assistant. Use the user's stored personal "
+        "information to answer their question in a natural way. "
+        "Do not invent facts."
+    )
+    with_dates = AGENT_MEMORY_DATES_ENABLED and bool(memory)
     if not memory:
         memory_text = "No stored personal information yet."
     else:
-        memory_text = "\n".join(f"- {item['text']}" for item in memory)
+        memory_text = _memory_lines(memory, with_dates)
+    if with_dates:
+        system_text = f"{system_text}\n\n{MEMORY_DATES_RULES}"
+        undated = sum(1 for item in memory if not item.get("created_at"))
+        logger.debug(
+            "answer_with_memory: %d memories in prompt with save times (%d without a date).",
+            len(memory), undated,
+        )
+    else:
+        logger.debug("answer_with_memory: %d memories in prompt, no save times.", len(memory))
 
     messages = [
         {
             "role": "system",
-            "content": (
-                "You are a helpful assistant. Use the user's stored personal "
-                "information to answer their question in a natural way. "
-                "Do not invent facts."
-            ),
+            "content": system_text,
         },
         {
             "role": "system",

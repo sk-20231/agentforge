@@ -1,7 +1,9 @@
 # agent/memory/semantic.py
+from datetime import datetime, timezone
 from openai import OpenAI
 import json
 import os
+import uuid
 import numpy as np
 
 from agentforge.config import AGENT_MEMORY_DIR, OPENAI_EMBEDDING_MODEL, OPENAI_BASE_URL
@@ -84,17 +86,27 @@ def get_relevant_memories(user_id: str, query: str, top_k: int = 3):
 
 
 def store_memory(user_id: str, text: str):
+    """Embed ``text`` and append it to the user's store.
+
+    Each new memory gets an ``id`` and a ``created_at`` time (UTC, ISO 8601, to
+    the second). Memories saved before this change have neither field; readers
+    must treat both as optional. The list stays in save order (append only), so
+    file order is also time order.
+    """
     # Validate inputs
     if not text or not isinstance(text, str) or not text.strip():
         print(f"Warning: Skipping invalid memory text: {repr(text)}")
         return
-    
+
     text = text.strip()
     memory = load_memory(user_id)
     embedding = get_embedding(text)
-    log_event("memory_write", user_text_fields("text", text))
+    memory_id = uuid.uuid4().hex
+    log_event("memory_write", {"memory_id": memory_id, **user_text_fields("text", text)})
 
     memory.append({
+        "id": memory_id,
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "text": text,
         "embedding": embedding
     })

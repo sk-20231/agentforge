@@ -93,3 +93,96 @@ def test_no_history_is_backward_compatible(mock_client, temp_memory_dir):
     messages = call_kwargs["messages"]
     roles = [m["role"] for m in messages]
     assert roles == ["system", "system", "user"]
+
+
+# ---------- Memory save times (Step 24a part A, AGENT_MEMORY_DATES_ENABLED) ----------
+
+_OLD_SYSTEM_TEXT = (
+    "You are a helpful assistant. Use the user's stored personal "
+    "information to answer their question in a natural way. "
+    "Do not invent facts."
+)
+
+_DATED_MEMORY = [
+    {"text": "My favourite colour is blue", "embedding": [0.1]},  # saved before dates existed
+    {"id": "a1", "created_at": "2026-12-01T09:30:05+00:00",
+     "text": "I live in Madrid", "embedding": [0.1]},
+    {"id": "b2", "created_at": "2026-12-05T14:03:21+00:00",
+     "text": "My favourite colour is orange now", "embedding": [0.1]},
+]
+
+
+def _system_messages(mock_client):
+    messages = mock_client.chat.completions.create.call_args[1]["messages"]
+    return [m["content"] for m in messages if m["role"] == "system"]
+
+
+@patch("agentforge.memory.response._client")
+def test_setting_off_keeps_the_prompt_exactly_as_before(mock_client, temp_memory_dir):
+    save_memory("u", _DATED_MEMORY)
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    answer_with_memory("u", "What is my favourite colour?")
+    assert _system_messages(mock_client) == [
+        _OLD_SYSTEM_TEXT,
+        "Known information about the user:\n"
+        "- My favourite colour is blue\n"
+        "- I live in Madrid\n"
+        "- My favourite colour is orange now",
+    ]
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_DATES_ENABLED", True)
+@patch("agentforge.memory.response._client")
+def test_setting_on_shows_save_times_oldest_first_and_the_rules(mock_client, temp_memory_dir):
+    from agentforge.prompts import MEMORY_DATES_RULES
+
+    save_memory("u", _DATED_MEMORY)
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    answer_with_memory("u", "What is my favourite colour?")
+    system_text, memory_text = _system_messages(mock_client)
+    assert system_text == f"{_OLD_SYSTEM_TEXT}\n\n{MEMORY_DATES_RULES}"
+    assert memory_text == (
+        "Known information about the user:\n"
+        "- [date unknown] My favourite colour is blue\n"
+        "- [2026-12-01 09:30:05 UTC] I live in Madrid\n"
+        "- [2026-12-05 14:03:21 UTC] My favourite colour is orange now"
+    )
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_DATES_ENABLED", True)
+@patch("agentforge.memory.response._client")
+def test_setting_on_with_an_empty_store_adds_no_rules(mock_client, temp_memory_dir):
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    answer_with_memory("nobody", "What do you know about me?")
+    assert _system_messages(mock_client) == [
+        _OLD_SYSTEM_TEXT,
+        "Known information about the user:\nNo stored personal information yet.",
+    ]
+
+
+@pytest.mark.parametrize("created_at, label", [
+    ("2026-12-05T14:03:21+00:00", "2026-12-05 14:03:21 UTC"),
+    ("2026-12-05T15:03:21+01:00", "2026-12-05 14:03:21 UTC"),  # converted to UTC
+    ("2026-12-05T14:03:21", "2026-12-05 14:03:21 UTC"),        # no zone: taken as UTC
+    (None, "date unknown"),
+    ("", "date unknown"),
+    ("not a date", "date unknown"),
+    (12345, "date unknown"),
+])
+def test_saved_at_label(created_at, label):
+    from agentforge.memory.response import _saved_at_label
+    assert _saved_at_label(created_at) == label
+
+
+def test_memory_dates_setting_is_off_by_default(monkeypatch):
+    """Run config.py again with the variable unset and no .env file loaded."""
+    import runpy
+    import sys
+    import types
+    from agentforge import config
+
+    monkeypatch.delenv("AGENT_MEMORY_DATES_ENABLED", raising=False)
+    no_dotenv = types.ModuleType("dotenv")
+    no_dotenv.load_dotenv = lambda *args, **kwargs: False
+    monkeypatch.setitem(sys.modules, "dotenv", no_dotenv)
+    assert runpy.run_path(config.__file__)["AGENT_MEMORY_DATES_ENABLED"] is False

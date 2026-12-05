@@ -47,6 +47,9 @@ def _redirect_runtime_paths(tmp_path, monkeypatch):
     # Same reason: AGENT_LOG_USER_TEXT=1 in a developer's .env must not change
     # what the tests see in the log. Tests of the "on" shape set it themselves.
     monkeypatch.setattr("agentforge.logger.AGENT_LOG_USER_TEXT", False)
+    # Same again for the memory-dates prompt (Step 24a part A): tests see the
+    # default (off) unless they turn it on themselves.
+    monkeypatch.setattr("agentforge.memory.response.AGENT_MEMORY_DATES_ENABLED", False)
 
 
 @pytest.fixture(autouse=True)

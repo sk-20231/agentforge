@@ -116,6 +116,16 @@ AGENT_LOG_USER_TEXT = _env_flag("AGENT_LOG_USER_TEXT", False)
 # (Cap on the summary length lives in COMPACTION_SUMMARY_MAX_TOKENS, above.)
 AGENT_CONTEXT_COMPACTION_ENABLED = _env_flag("AGENT_CONTEXT_COMPACTION_ENABLED", True)
 
+# MEMORY DATES (Step 24a, part A). Every new memory is saved with an `id` and a
+# `created_at` time whatever this setting says (old code ignores the extra
+# fields). This setting only changes the ANSWER prompt: ON shows each memory with
+# its save time, oldest first, and tells the model that when two memories
+# disagree the newer one is true now. WHY: memories are only added, so an old
+# fact and its replacement are both stored; without a time the model treats them
+# as two equal facts ("two favourite colours: blue and orange"). OFF by default
+# until the memory eval shows it helps; off = the prompt is unchanged.
+AGENT_MEMORY_DATES_ENABLED = _env_flag("AGENT_MEMORY_DATES_ENABLED", False)
+
 # Master switch. On by default, but a no-op unless `transformers`/`torch` are installed.
 AGENT_GUARDRAIL_ENABLED = _env_flag("AGENT_GUARDRAIL_ENABLED", True)
 # Which local injection classifier to load (a HuggingFace repo id, downloaded once,

@@ -203,6 +203,17 @@ Rules:
 """
 
 
+# Step 24a part A (AGENT_MEMORY_DATES_ENABLED): appended to the ANSWER pipeline's
+# system prompt when the memory list carries save times. Memories are only ever
+# added, so a changed fact leaves the old value in the store too. The first rule
+# makes the newer one win; the second stops the model from dropping older facts
+# that a newer one only adds to (a second pet, a second hobby).
+MEMORY_DATES_RULES = """The stored information about the user is listed oldest first. Each line starts with the date and time it was saved (UTC).
+- If two lines disagree about the same thing, the NEWER line is true now. The older line is out of date: do not present it as current, and do not combine it with the newer line.
+- Lines that do not disagree are all still true. A newer line that only adds something does not cancel an older line.
+- Mention an out-of-date fact only if the user asks about the past or about a change."""
+
+
 def render_tool_catalog(catalog):
     """Render the MCP-discovered tools for the ReAct prompt.
 

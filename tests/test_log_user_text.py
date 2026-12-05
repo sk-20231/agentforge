@@ -83,7 +83,9 @@ class TestNoUserTextInTheLog:
         with patch("agentforge.memory.semantic.get_embedding", return_value=[0.1, 0.2]):
             store_memory("u1", USER_TEXT)
         (write,) = _events("memory_write")
-        assert write == {"text_chars": len(USER_TEXT)}
+        # The memory's random id (Step 24a part A) is not user text; nothing else is logged.
+        assert set(write) == {"memory_id", "text_chars"}
+        assert write["text_chars"] == len(USER_TEXT)
         assert SECRET not in _log_text()
 
     def test_memory_write_on(self, log_text_on):

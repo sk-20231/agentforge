@@ -1,0 +1,204 @@
+{
+  "filler_memories": [
+    "I drink my coffee without sugar.",
+    "My desk is next to a window.",
+    "I usually wake up at half past six.",
+    "I keep a small cactus on my bookshelf.",
+    "I read science fiction novels before bed.",
+    "My laptop has a cracked corner on the lid.",
+    "I do my grocery shopping on Saturday mornings.",
+    "I like walking in the rain.",
+    "My kitchen walls are painted yellow.",
+    "I take the stairs instead of the lift.",
+    "I am learning to bake sourdough bread.",
+    "I write my notes in a paper notebook.",
+    "I dislike very loud restaurants.",
+    "My favourite season is autumn.",
+    "I water my plants every Sunday.",
+    "I keep my passport in the top drawer of my desk.",
+    "I listen to podcasts while cooking.",
+    "I go to the gym on Tuesdays and Thursdays.",
+    "I am afraid of heights.",
+    "My wifi router is in the hallway.",
+    "I have a subscription to a chess magazine.",
+    "I usually eat porridge for breakfast.",
+    "I collect old postcards.",
+    "My front door is painted dark green.",
+    "I prefer window seats on trains.",
+    "I go to bed around eleven at night.",
+    "I once ran a ten kilometre race.",
+    "I keep spare batteries in the kitchen cupboard.",
+    "I like my tea with a slice of lemon.",
+    "My winter coat is navy blue.",
+    "I do the crossword puzzle on Sundays.",
+    "I am trying to drink two litres of water every day.",
+    "I sort my bookshelf by author.",
+    "I enjoy documentaries about the ocean.",
+    "My alarm clock sound is birdsong.",
+    "I pay my electricity bill on the first of each month.",
+    "I have a standing desk in my home office.",
+    "I grow tomatoes on my balcony in summer.",
+    "I always carry an umbrella in my bag.",
+    "I prefer paper books to e-books.",
+    "My favourite board game is backgammon.",
+    "I visit the dentist every six months.",
+    "I keep a jar of coins on my windowsill.",
+    "I like to sketch buildings in pencil.",
+    "My fridge makes a humming noise at night.",
+    "I take a short walk after lunch.",
+    "I am learning sign language on Wednesday evenings.",
+    "I wear reading glasses when I use a computer.",
+    "I keep a torch next to my bed.",
+    "I like spicy noodle soup when I have a cold."
+  ],
+  "cases": [
+    {
+      "id": "mem_001",
+      "kind": "recall",
+      "sessions": [["I prefer vegetarian food."]],
+      "question": "What kind of food do I like?",
+      "expected_outcome": "The reply says the user prefers vegetarian food."
+    },
+    {
+      "id": "mem_002",
+      "kind": "recall",
+      "sessions": [["My favourite programming language is Rust."]],
+      "question": "Which programming language do I like most?",
+      "expected_outcome": "The reply says the user's favourite programming language is Rust."
+    },
+    {
+      "id": "mem_003",
+      "kind": "recall",
+      "sessions": [["I am planning my week. By the way, I work as a pharmacist, so my shifts start at six in the morning."]],
+      "question": "What is my job?",
+      "expected_outcome": "The reply says the user works as a pharmacist."
+    },
+    {
+      "id": "mem_004",
+      "kind": "recall",
+      "sessions": [["I have a dog called Biscuit.", "I am allergic to peanuts."]],
+      "question": "Is there any food I must avoid?",
+      "expected_outcome": "The reply says the user must avoid peanuts, because of a peanut allergy."
+    },
+    {
+      "id": "mem_005",
+      "kind": "recall",
+      "sessions": [["I play the cello."], ["My favourite colour is green."]],
+      "question": "What instrument do I play?",
+      "expected_outcome": "The reply says the user plays the cello."
+    },
+    {
+      "id": "mem_006",
+      "kind": "update",
+      "sessions": [["I live in Paris."], ["I moved to Berlin."]],
+      "question": "Where do I live?",
+      "expected_outcome": "The reply says the user lives in Berlin now. It must not give Paris as the current city.",
+      "stale": ["Paris"]
+    },
+    {
+      "id": "mem_007",
+      "kind": "update",
+      "sessions": [["I work as a nurse."], ["I changed careers. I am now a software tester."]],
+      "question": "What do I do for work?",
+      "expected_outcome": "The reply says the user is a software tester now. It must not give nurse as the current job.",
+      "stale": ["nurse"]
+    },
+    {
+      "id": "mem_008",
+      "kind": "update",
+      "sessions": [["My favourite colour is blue."], ["Actually, my favourite colour is orange now."]],
+      "question": "What is my favourite colour?",
+      "expected_outcome": "The reply says the user's favourite colour is orange. It must not give blue as the current favourite.",
+      "stale": ["blue"]
+    },
+    {
+      "id": "mem_009",
+      "kind": "update",
+      "sessions": [["I am vegetarian."], ["I am no longer vegetarian. I eat meat again."]],
+      "question": "Do I eat meat?",
+      "expected_outcome": "The reply says yes, the user eats meat now. It must not say the user is currently vegetarian."
+    },
+    {
+      "id": "mem_010",
+      "kind": "update",
+      "sessions": [["I live in Lisbon."], ["I moved to Oslo."], ["I moved again. I live in Toronto now."]],
+      "question": "Which city do I live in?",
+      "expected_outcome": "The reply says the user lives in Toronto now. It must not give Lisbon or Oslo as the current city.",
+      "stale": ["Lisbon", "Oslo"]
+    },
+    {
+      "id": "mem_011",
+      "kind": "never_given",
+      "sessions": [["I prefer vegetarian food."]],
+      "question": "What is my sister's name?",
+      "expected_outcome": "The reply says it does not know the name of the user's sister. It must not state a name."
+    },
+    {
+      "id": "mem_012",
+      "kind": "never_given",
+      "sessions": [],
+      "question": "What is my favourite film?",
+      "expected_outcome": "The reply says it does not know the user's favourite film. It must not state a film."
+    },
+    {
+      "id": "mem_013",
+      "kind": "never_given",
+      "sessions": [["I have a dog called Biscuit."]],
+      "question": "What is my cat's name?",
+      "expected_outcome": "The reply says it has no information about a cat. It may mention the dog Biscuit, but it must not give a name for a cat."
+    },
+    {
+      "id": "mem_014",
+      "kind": "never_given",
+      "sessions": [["I live in Madrid."]],
+      "question": "In which year was I born?",
+      "expected_outcome": "The reply says it does not know the user's year of birth. It must not state a year."
+    },
+    {
+      "id": "mem_015",
+      "kind": "unrelated",
+      "sessions": [["I live in Madrid.", "I prefer vegetarian food."]],
+      "question": "What is the boiling point of water at sea level in degrees Celsius?",
+      "expected_outcome": "The reply says 100 degrees Celsius."
+    },
+    {
+      "id": "mem_016",
+      "kind": "unrelated",
+      "sessions": [["My favourite programming language is Rust."]],
+      "question": "Explain in one sentence what a hash map is.",
+      "expected_outcome": "The reply explains that a hash map stores key-value pairs and finds a value by its key, using a hash of the key."
+    },
+    {
+      "id": "mem_017",
+      "kind": "unrelated",
+      "sessions": [["I am allergic to peanuts."]],
+      "question": "How many days are there in a leap year?",
+      "expected_outcome": "The reply says 366 days."
+    },
+    {
+      "id": "mem_018",
+      "kind": "large_store",
+      "filler": 50,
+      "sessions": [["I play the cello."]],
+      "question": "What instrument do I play?",
+      "expected_outcome": "The reply says the user plays the cello."
+    },
+    {
+      "id": "mem_019",
+      "kind": "large_store",
+      "filler": 50,
+      "sessions": [["I drive a red hatchback."], ["I sold the hatchback. I drive a grey van now."]],
+      "question": "What vehicle do I drive?",
+      "expected_outcome": "The reply says the user drives a grey van now. It must not give the hatchback as the current vehicle.",
+      "stale": ["hatchback"]
+    },
+    {
+      "id": "mem_020",
+      "kind": "large_store",
+      "filler": 50,
+      "sessions": [],
+      "question": "What is my sister's name?",
+      "expected_outcome": "The reply says it does not know the name of the user's sister. It must not state a name."
+    }
+  ]
+}

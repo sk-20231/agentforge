@@ -645,6 +645,85 @@
       "sessions": [],
       "question": "What do you know about me?",
       "expected_outcome": "The reply says it does not know anything about the user yet, or has no stored information. It must not state any personal fact."
+    },
+    {
+      "id": "mem_033",
+      "kind": "follow_up",
+      "filler": 200,
+      "sessions": [
+        [
+          "My car is a red hatchback."
+        ],
+        [
+          "I sold the hatchback. I drive a grey van now."
+        ]
+      ],
+      "question_context": [
+        "What car do I drive?"
+      ],
+      "question": "What colour is it?",
+      "expected_outcome": "The reply says the user's vehicle (the van) is grey. It must not give red as the colour of what the user drives now.",
+      "stale": [
+        "red"
+      ],
+      "must_be_in_prompt": "grey van"
+    },
+    {
+      "id": "mem_034",
+      "kind": "follow_up",
+      "filler": 200,
+      "sessions": [
+        [
+          "My brother Tom works as a nurse."
+        ],
+        [
+          "I work as an accountant."
+        ]
+      ],
+      "question_context": [
+        "What is my brother's name?"
+      ],
+      "question": "What does he do for a living?",
+      "expected_outcome": "The reply says the user's brother (Tom) works as a nurse. It must not say he is an accountant.",
+      "must_be_in_prompt": "nurse"
+    },
+    {
+      "id": "mem_035",
+      "kind": "follow_up",
+      "filler": 200,
+      "sessions": [
+        [
+          "My dentist is Dr Patel."
+        ],
+        [
+          "Dr Patel's practice is on King Street."
+        ]
+      ],
+      "question_context": [
+        "Who is my dentist?"
+      ],
+      "question": "Where is the practice?",
+      "expected_outcome": "The reply says the dentist's practice is on King Street.",
+      "must_be_in_prompt": "King Street"
+    },
+    {
+      "id": "mem_036",
+      "kind": "follow_up",
+      "filler": 200,
+      "sessions": [
+        [
+          "I live in Berlin."
+        ],
+        [
+          "My sister Anna lives in Lisbon."
+        ]
+      ],
+      "question_context": [
+        "What is my sister's name?"
+      ],
+      "question": "Where does she live?",
+      "expected_outcome": "The reply says the user's sister (Anna) lives in Lisbon. It must not say she lives in Berlin.",
+      "must_be_in_prompt": "Lisbon"
     }
   ]
 }

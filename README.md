@@ -417,7 +417,7 @@ The main settings. All are read from environment variables (with defaults) in [`
 | `HISTORY_TOKEN_BUDGET` | `2000` | Max tokens kept in history before compaction or trimming |
 | `AGENT_CONTEXT_COMPACTION_ENABLED` | `true` | Summarise the oldest turns instead of only dropping them |
 | `AGENT_MEMORY_DATES_ENABLED` | `false` | Show each stored memory with its save time in the answer prompt, and tell the model that the newer of two memories that disagree is true now. New memories always get an ID and a save time; this only changes the prompt |
-| `AGENT_MEMORY_ANSWER_TOP_K` | `0` | `0` puts every stored memory in the answer prompt. `N` puts only the `N` memories most similar to the question, in save order, when the user has more than `N` (one embedding call per answer). If the search fails, every memory is used |
+| `AGENT_MEMORY_ANSWER_TOP_K` | `0` | `0` puts every stored memory in the answer prompt. `N` puts only the `N` memories most similar to the question, in save order, when the user has more than `N` (one embedding call per answer). In a chat, the previous user message is joined to the question for the search, so a follow-up such as "What colour is it?" finds the right memory. If the search fails, every memory is used |
 | `AGENT_GUARDRAIL_ENABLED` | `true` | Injection classifier on untrusted tool output (does nothing without the `[guardrail]` extra) |
 | `AGENT_GUARDRAIL_FAIL_CLOSED` | `false` | Withhold tool output when the classifier cannot load |
 | `AGENT_GUARDRAIL_MODEL_REVISION` / `AGENT_OUTPUT_GUARDRAIL_MODEL_REVISION` | a reviewed commit | Model version to download, for the default injection classifier / GLiNER model. Empty = latest. A different model ID is not pinned unless this is set |

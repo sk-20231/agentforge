@@ -9,6 +9,9 @@ Each case is a short scripted story about one invented user:
                 session and dropped between sessions, so the only thing that
                 links two sessions is the stored memory.
     question  — asked in one more new session. Only this turn is scored.
+                Optional ``question_context``: user messages played in that
+                same session just before the question, with chat history
+                kept, so the question can be a follow-up ("Where does she live?").
 
 Case kinds:
 
@@ -20,6 +23,18 @@ Case kinds:
     large_store  recall or update with many unrelated memories in the store
     broad        a question that needs several stored facts at once
                  ("what do you know about me?")
+    follow_up    a follow-up question that only makes sense with the chat
+                 history; with memory search on, the search must find the
+                 memory the history points to, not a similar one
+
+When the ANSWER pipeline searched the store (AGENT_MEMORY_ANSWER_TOP_K), each
+result also lists ``memories_in_prompt``: the texts of the memories the search
+chose, looked up by the IDs in the ``memory_search`` log event. A wrong reply
+can then be traced to the search (the fact was not chosen) or to the model.
+A case with ``must_be_in_prompt`` (a short text, matched without case) also
+gets ``search_hit``: whether a chosen memory contains it. This measures the
+search directly. The verdict alone can hide a search miss, because the chat
+history in a follow-up case often already holds the fact.
 
 The scored turn gets one of three verdicts from an LLM judge at temperature 0:
 ``correct``, ``wrong`` (it states something else as the answer) or
@@ -56,7 +71,7 @@ DEFAULT_MEMORY_EVAL_PATH = os.path.join(
     os.path.dirname(__file__), "..", "tests", "memory_eval_dataset.json"
 )
 
-KINDS = ("recall", "update", "never_given", "unrelated", "large_store", "broad")
+KINDS = ("recall", "update", "never_given", "unrelated", "large_store", "broad", "follow_up")
 VERDICTS = ("correct", "wrong", "no_answer", "judge_error", "agent_error")
 REQUIRED_FIELDS = {"id", "kind", "question", "expected_outcome"}
 
@@ -114,7 +129,9 @@ def load_memory_dataset(path: str = None) -> dict:
     Optional: sessions (list of sessions, each a non-empty list of user
     messages), seed_memories (texts stored before the sessions), filler (how
     many of ``filler_memories`` to store first), stale (values a correct reply
-    should not give as current).
+    should not give as current), question_context (user messages played in the
+    question's session before the question), must_be_in_prompt (text a memory
+    chosen by the search must contain).
     Raises ValueError on a malformed dataset — same contract as the other loaders.
     """
     path = os.path.abspath(path or DEFAULT_MEMORY_EVAL_PATH)
@@ -146,10 +163,13 @@ def load_memory_dataset(path: str = None) -> dict:
             for s in sessions
         ):
             raise ValueError(f"Case {cid}: sessions must be a list of non-empty lists of strings")
-        for field in ("seed_memories", "stale"):
+        for field in ("seed_memories", "stale", "question_context"):
             value = case.get(field, [])
             if not isinstance(value, list) or not all(isinstance(t, str) and t.strip() for t in value):
                 raise ValueError(f"Case {cid}: {field} must be a list of non-empty strings")
+        must = case.get("must_be_in_prompt")
+        if must is not None and not (isinstance(must, str) and must.strip()):
+            raise ValueError(f"Case {cid}: must_be_in_prompt must be a non-empty string")
         count = case.get("filler", 0)
         if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= len(filler):
             raise ValueError(
@@ -265,12 +285,52 @@ def _text(reply) -> str:
     return reply if isinstance(reply, str) else "".join(reply or "")
 
 
+def _search_events(log_path: str, trace_id: str) -> list:
+    """Payloads of the ``memory_search`` events logged on ``trace_id``, in order."""
+    found = []
+    try:
+        with open(log_path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if record.get("event") == "memory_search" and record.get("trace_id") == trace_id:
+                    found.append(record.get("payload") or {})
+    except FileNotFoundError:
+        pass
+    return found
+
+
+def _memories_in_prompt(log_path: str, trace_id: str, stored: list) -> Optional[list]:
+    """Texts of the memories the ANSWER search put in the prompt, or None if no
+    search ran (every memory was sent). An ID with no stored match (or a memory
+    saved without an ID) is shown as a placeholder, so the count stays right."""
+    events = _search_events(log_path, trace_id)
+    if not events or "kept_ids" not in events[-1]:
+        return None
+    by_id = {m.get("id"): m.get("text", "") for m in stored if m.get("id")}
+    return [by_id.get(mid, "(memory without an ID)") if mid else "(memory without an ID)"
+            for mid in events[-1]["kept_ids"]]
+
+
+def _search_hit(must: Optional[str], in_prompt: Optional[list]) -> Optional[bool]:
+    """Whether a chosen memory contains ``must`` (case ignored). None when the
+    case has no ``must_be_in_prompt`` or no search ran (every memory was sent)."""
+    if not must or in_prompt is None:
+        return None
+    needle = must.strip().lower()
+    return any(needle in (text or "").lower() for text in in_prompt)
+
+
 def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
-              judge: Callable, store: Callable, count_memories: Callable) -> dict:
+              judge: Callable, store: Callable, count_memories: Callable,
+              load_store: Optional[Callable] = None) -> dict:
     """One case: seed the store, play the sessions, ask the question, score the reply.
 
     An agent or store call that raises is recorded as ``agent_error`` with the
-    error type — one bad case must not cancel the run.
+    error type — one bad case must not cancel the run. ``load_store`` returns
+    the user's stored memories, to turn search IDs into texts.
     """
     from agentforge.logger import compute_trace_cost, generate_trace_id
 
@@ -283,32 +343,46 @@ def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
         "judge_reason": "", "stale_found": [], "memories_stored": 0, "setup_turns": 0,
         "trace_id": None, "operations": [], "llm_calls": 0, "prompt_tokens": 0,
         "completion_tokens": 0, "cost_usd": 0.0, "latency_ms": 0.0, "error": None,
+        "memories_in_prompt": None, "search_hit": None,
     }
+
+    def play(session_id: str, messages: list) -> list:
+        """Play ``messages`` as one session (history kept inside it); return the history."""
+        history = []
+        for message in messages:
+            reply = _text(agent(user_id, session_id, message,
+                                history=list(history), stream=False))
+            history += [{"role": "user", "content": message},
+                        {"role": "assistant", "content": reply}]
+            result["setup_turns"] += 1
+        return history
 
     try:
         for text in filler_memories[:case.get("filler", 0)] + case.get("seed_memories", []):
             store(user_id, text)
         for s, session in enumerate(case.get("sessions", [])):
-            history = []  # dropped between sessions: memory is the only link
-            for message in session:
-                reply = _text(agent(user_id, f"memeval-{cid}-s{s}", message,
-                                    history=list(history), stream=False))
-                history += [{"role": "user", "content": message},
-                            {"role": "assistant", "content": reply}]
-                result["setup_turns"] += 1
+            play(f"memeval-{cid}-s{s}", session)  # history dropped between sessions
+        question_session = f"memeval-{cid}-question"
+        history = play(question_session, case.get("question_context", []))
         result["memories_stored"] = count_memories(user_id)
 
         tid = generate_trace_id()
         result["trace_id"] = tid
         start = time.perf_counter()
-        reply = _text(agent(user_id, f"memeval-{cid}-question", case["question"],
-                            history=[], stream=False, trace_id=tid))
+        reply = _text(agent(user_id, question_session, case["question"],
+                            history=history, stream=False, trace_id=tid))
         result["latency_ms"] = round((time.perf_counter() - start) * 1000, 1)
     except Exception as exc:
         logger.error("memory_eval: %s raised %s", cid, type(exc).__name__)
         result["error"] = type(exc).__name__
         return result
 
+    if load_store is not None:
+        try:
+            result["memories_in_prompt"] = _memories_in_prompt(log_path, tid, load_store(user_id))
+        except Exception as exc:  # a diagnostic field must not lose the case
+            logger.warning("memory_eval: %s: memories_in_prompt failed: %s", cid, type(exc).__name__)
+    result["search_hit"] = _search_hit(case.get("must_be_in_prompt"), result["memories_in_prompt"])
     cost = compute_trace_cost(tid, log_path)
     verdict = judge(case["question"], reply, case["expected_outcome"])
     result.update({
@@ -337,6 +411,9 @@ def _summarise(cases: list) -> dict:
         "prompt_tokens_mean": sum(c["prompt_tokens"] for c in scored) / m if m else 0.0,
         "latency_ms_mean": sum(c["latency_ms"] for c in scored) / m if m else 0.0,
         "memories_stored_mean": sum(c["memories_stored"] for c in scored) / m if m else 0.0,
+        # Only cases where the search ran AND the case names what it must find.
+        "search_checked": sum(1 for c in cases if c.get("search_hit") is not None),
+        "search_hit": sum(1 for c in cases if c.get("search_hit") is True),
     })
     return summary
 
@@ -350,12 +427,14 @@ def evaluate(
     tmpdir: Optional[str] = None,
     verbose: bool = True,
     warm_up: bool = True,
+    load_store: Optional[Callable] = None,
 ) -> dict:
     """Run every case in ``data`` (the shape ``load_memory_dataset`` returns).
 
     ``agent`` defaults to ``main.run_agent``, ``judge`` to the LLM judge at
-    temperature 0, ``store`` to ``semantic.store_memory`` and
-    ``count_memories`` to the size of ``semantic.load_memory``; tests pass fakes.
+    temperature 0, ``store`` to ``semantic.store_memory``, ``count_memories``
+    to the size of ``semantic.load_memory`` and ``load_store`` to
+    ``semantic.load_memory``; tests pass fakes.
 
     Returns {config, overall, by_kind, per_case}.
     """
@@ -364,10 +443,11 @@ def evaluate(
     if judge is None:
         def judge(question, reply, expected):
             return judge_memory_answer(question, reply, expected, temperature=JUDGE_TEMPERATURE)
-    if store is None or count_memories is None:
-        from agentforge.memory import semantic
-        store = store or semantic.store_memory
-        count_memories = count_memories or (lambda user_id: len(semantic.load_memory(user_id)))
+    from agentforge.memory import semantic
+    store = store or semantic.store_memory
+    count_memories = count_memories or (lambda user_id: len(semantic.load_memory(user_id)))
+    # Read at call time (not bound here) so the isolated MEMORY_DIR applies.
+    load_store = load_store or (lambda user_id: semantic.load_memory(user_id))
 
     cases = data["cases"]
     filler = data.get("filler_memories", [])
@@ -379,7 +459,8 @@ def evaluate(
         if warm_up:
             _warm_up(agent)
         for i, case in enumerate(cases):
-            result = _run_case(case, filler, log_path, agent, judge, store, count_memories)
+            result = _run_case(case, filler, log_path, agent, judge, store, count_memories,
+                               load_store)
             per_case.append(result)
             if verbose:
                 stale = "  STALE" if result["stale_found"] else ""
@@ -403,7 +484,8 @@ def _run_config() -> dict:
 
     names = ("OPENAI_MODEL", "OPENAI_EMBEDDING_MODEL", "AGENT_MODEL_ROUTING_ENABLED",
              "AGENT_SUPERVISOR_ENABLED", "AGENT_INPUT_GUARDRAIL_ENABLED",
-             "AGENT_OUTPUT_GUARDRAIL_ENABLED")
+             "AGENT_OUTPUT_GUARDRAIL_ENABLED", "AGENT_MEMORY_DATES_ENABLED",
+             "AGENT_MEMORY_ANSWER_TOP_K")
     found = {n: getattr(config, n) for n in names if hasattr(config, n)}
     return found | {"JUDGE_TEMPERATURE": JUDGE_TEMPERATURE}
 
@@ -431,19 +513,25 @@ def _print_report(result: dict) -> None:
               f"{s['prompt_tokens_mean']:>12.0f}{s['latency_ms_mean']:>12.0f}")
     print("  'stale' = the reply contains a replaced value (plain text check; it does not "
           "change the verdict).")
+    checked = result["overall"].get("search_checked", 0)
+    if checked:
+        print(f"  Search hits: {result['overall']['search_hit']} of {checked} case(s) where the "
+              "memory search ran and the case names the memory it must find.")
     print("  Small set: read the counts, not percentages.")
     print(f"{'='*86}")
 
     # Eval-honesty rule: never report only the headline. Show every reply that
     # was not a clean pass, so the judge can be checked by a person.
-    to_read = [c for c in result["per_case"] if c["verdict"] != "correct" or c["stale_found"]]
+    to_read = [c for c in result["per_case"]
+               if c["verdict"] != "correct" or c["stale_found"] or c.get("search_hit") is False]
     if not to_read:
         print("\n  Every case was judged correct, with no stale value.")
         return
     print(f"\n  {len(to_read)} case(s) to read:")
     for c in to_read:
         print(f"\n    {c['id']} ({c['kind']}): {c['verdict']}"
-              + (f", stale: {c['stale_found']}" if c["stale_found"] else ""))
+              + (f", stale: {c['stale_found']}" if c["stale_found"] else "")
+              + (", SEARCH MISSED the needed memory" if c.get("search_hit") is False else ""))
         print(f"      question: {_short(c['question'], 200)}")
         print(f"      expected: {_short(c['expected_outcome'], 200)}")
         if c["error"]:
@@ -451,6 +539,10 @@ def _print_report(result: dict) -> None:
         else:
             print(f"      reply:    {_short(c['reply'])}")
             print(f"      judge:    {_short(c['judge_reason'], 200)}")
+            if c.get("memories_in_prompt") is not None:
+                print(f"      in prompt ({len(c['memories_in_prompt'])} chosen by search):")
+                for text in c["memories_in_prompt"]:
+                    print(f"        - {_short(text, 120)}")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

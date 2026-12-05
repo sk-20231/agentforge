@@ -334,7 +334,7 @@ class TestCli:
         out = tmp_path / "run.json"
         assert me.main(["--kinds", "update", "--cases", "mem_006,mem_001", "--out", str(out)]) == 0
         assert seen["ids"] == ["mem_006"]                 # both filters apply
-        assert seen["filler"] == 50
+        assert seen["filler"] == 200
         printed = capsys.readouterr().out
         assert "1 case(s) to read" in printed and "stale: ['Paris']" in printed
         assert json.loads(out.read_text(encoding="utf-8"))["overall"]["wrong"] == 1

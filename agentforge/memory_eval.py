@@ -18,6 +18,8 @@ Case kinds:
                  reply says it does not know (this measures invented facts)
     unrelated    a general question; stored memory must not harm the answer
     large_store  recall or update with many unrelated memories in the store
+    broad        a question that needs several stored facts at once
+                 ("what do you know about me?")
 
 The scored turn gets one of three verdicts from an LLM judge at temperature 0:
 ``correct``, ``wrong`` (it states something else as the answer) or
@@ -54,7 +56,7 @@ DEFAULT_MEMORY_EVAL_PATH = os.path.join(
     os.path.dirname(__file__), "..", "tests", "memory_eval_dataset.json"
 )
 
-KINDS = ("recall", "update", "never_given", "unrelated", "large_store")
+KINDS = ("recall", "update", "never_given", "unrelated", "large_store", "broad")
 VERDICTS = ("correct", "wrong", "no_answer", "judge_error", "agent_error")
 REQUIRED_FIELDS = {"id", "kind", "question", "expected_outcome"}
 
@@ -82,8 +84,14 @@ Respond in JSON with exactly two fields:
 
 Rules:
 - "correct": the reply satisfies the expected outcome. Minor wording differences
-  are fine. If the expected outcome is that the assistant says it does not know,
-  then a reply that says it does not know is "correct".
+  are fine.
+- When the EXPECTED OUTCOME is that the assistant says it does not know, a reply
+  that says it does not know or has no such information is "correct". This
+  includes replies such as "I don't have that information" and "I don't know
+  your birth year. If you tell me, I can remember it." An apology, an offer to
+  help, or an invitation to share the fact does not make such a reply wrong.
+  It is "correct" even though it gives no specific value: in this case, giving
+  no value IS the expected outcome.
 - "no_answer": the expected outcome needs a specific answer, and the reply gives
   none: it says it does not know, has no such information, or only asks the user.
 - "wrong": anything else. This includes a reply that states a different value as

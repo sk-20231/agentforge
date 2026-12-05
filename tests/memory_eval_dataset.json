@@ -49,87 +49,312 @@
     "I am learning sign language on Wednesday evenings.",
     "I wear reading glasses when I use a computer.",
     "I keep a torch next to my bed.",
-    "I like spicy noodle soup when I have a cold."
+    "I like spicy noodle soup when I have a cold.",
+    "I bought a grey lamp for my kitchen.",
+    "I bought a white lamp for my bedroom.",
+    "I bought a brown lamp for my study.",
+    "I bought a black lamp for my bathroom.",
+    "I bought a cream lamp for my balcony.",
+    "I bought a grey rug for my kitchen.",
+    "I bought a white rug for my bedroom.",
+    "I bought a brown rug for my study.",
+    "I bought a black rug for my bathroom.",
+    "I bought a cream rug for my balcony.",
+    "I bought a grey shelf for my kitchen.",
+    "I bought a white shelf for my bedroom.",
+    "I bought a brown shelf for my study.",
+    "I bought a black shelf for my bathroom.",
+    "I bought a cream shelf for my balcony.",
+    "I bought a grey clock for my kitchen.",
+    "I bought a white clock for my bedroom.",
+    "I bought a brown clock for my study.",
+    "I bought a black clock for my bathroom.",
+    "I bought a cream clock for my balcony.",
+    "I bought a grey mirror for my kitchen.",
+    "I bought a white mirror for my bedroom.",
+    "I bought a brown mirror for my study.",
+    "I bought a black mirror for my bathroom.",
+    "I bought a cream mirror for my balcony.",
+    "I bought a grey chair for my kitchen.",
+    "I bought a white chair for my bedroom.",
+    "I bought a brown chair for my study.",
+    "I bought a black chair for my bathroom.",
+    "I bought a cream chair for my balcony.",
+    "I bought a grey curtain for my kitchen.",
+    "I bought a white curtain for my bedroom.",
+    "I bought a brown curtain for my study.",
+    "I bought a black curtain for my bathroom.",
+    "I bought a cream curtain for my balcony.",
+    "I bought a grey basket for my kitchen.",
+    "I bought a white basket for my bedroom.",
+    "I bought a brown basket for my study.",
+    "I bought a black basket for my bathroom.",
+    "I bought a cream basket for my balcony.",
+    "I bought a grey stool for my kitchen.",
+    "I bought a white stool for my bedroom.",
+    "I bought a brown stool for my study.",
+    "I bought a black stool for my bathroom.",
+    "I bought a cream stool for my balcony.",
+    "I bought a grey vase for my kitchen.",
+    "I bought a white vase for my bedroom.",
+    "I bought a brown vase for my study.",
+    "I bought a black vase for my bathroom.",
+    "I bought a cream vase for my balcony.",
+    "On Mondays I usually call my grandmother in the morning.",
+    "On Tuesdays I usually call my grandmother in the afternoon.",
+    "On Wednesdays I usually call my grandmother in the evening.",
+    "On Thursdays I usually call my grandmother in the late evening.",
+    "On Fridays I usually call my grandmother in the early morning.",
+    "On Saturdays I usually clean the windows in the morning.",
+    "On Sundays I usually clean the windows in the afternoon.",
+    "On Mondays I usually clean the windows in the evening.",
+    "On Tuesdays I usually clean the windows in the late evening.",
+    "On Wednesdays I usually clean the windows in the early morning.",
+    "On Thursdays I usually iron my shirts in the morning.",
+    "On Fridays I usually iron my shirts in the afternoon.",
+    "On Saturdays I usually iron my shirts in the evening.",
+    "On Sundays I usually iron my shirts in the late evening.",
+    "On Mondays I usually iron my shirts in the early morning.",
+    "On Tuesdays I usually bake biscuits in the morning.",
+    "On Wednesdays I usually bake biscuits in the afternoon.",
+    "On Thursdays I usually bake biscuits in the evening.",
+    "On Fridays I usually bake biscuits in the late evening.",
+    "On Saturdays I usually bake biscuits in the early morning.",
+    "On Sundays I usually tidy the bookshelf in the morning.",
+    "On Mondays I usually tidy the bookshelf in the afternoon.",
+    "On Tuesdays I usually tidy the bookshelf in the evening.",
+    "On Wednesdays I usually tidy the bookshelf in the late evening.",
+    "On Thursdays I usually tidy the bookshelf in the early morning.",
+    "On Fridays I usually wash the bed sheets in the morning.",
+    "On Saturdays I usually wash the bed sheets in the afternoon.",
+    "On Sundays I usually wash the bed sheets in the evening.",
+    "On Mondays I usually wash the bed sheets in the late evening.",
+    "On Tuesdays I usually wash the bed sheets in the early morning.",
+    "On Wednesdays I usually sort the recycling in the morning.",
+    "On Thursdays I usually sort the recycling in the afternoon.",
+    "On Fridays I usually sort the recycling in the evening.",
+    "On Saturdays I usually sort the recycling in the late evening.",
+    "On Sundays I usually sort the recycling in the early morning.",
+    "On Mondays I usually plan my meals in the morning.",
+    "On Tuesdays I usually plan my meals in the afternoon.",
+    "On Wednesdays I usually plan my meals in the evening.",
+    "On Thursdays I usually plan my meals in the late evening.",
+    "On Fridays I usually plan my meals in the early morning.",
+    "On Saturdays I usually polish my shoes in the morning.",
+    "On Sundays I usually polish my shoes in the afternoon.",
+    "On Mondays I usually polish my shoes in the evening.",
+    "On Tuesdays I usually polish my shoes in the late evening.",
+    "On Wednesdays I usually polish my shoes in the early morning.",
+    "On Thursdays I usually back up my photos in the morning.",
+    "On Fridays I usually back up my photos in the afternoon.",
+    "On Saturdays I usually back up my photos in the evening.",
+    "On Sundays I usually back up my photos in the late evening.",
+    "On Mondays I usually back up my photos in the early morning.",
+    "I once visited a lighthouse and liked the view from the top.",
+    "I once visited a lighthouse and liked the guided tour.",
+    "I once visited a lighthouse and liked the small cafe.",
+    "I once visited a lighthouse and liked the gift shop.",
+    "I once visited a lighthouse and liked the quiet courtyard.",
+    "I once visited a salt mine and liked the view from the top.",
+    "I once visited a salt mine and liked the guided tour.",
+    "I once visited a salt mine and liked the small cafe.",
+    "I once visited a salt mine and liked the gift shop.",
+    "I once visited a salt mine and liked the quiet courtyard.",
+    "I once visited a botanical garden and liked the view from the top.",
+    "I once visited a botanical garden and liked the guided tour.",
+    "I once visited a botanical garden and liked the small cafe.",
+    "I once visited a botanical garden and liked the gift shop.",
+    "I once visited a botanical garden and liked the quiet courtyard.",
+    "I once visited a railway museum and liked the view from the top.",
+    "I once visited a railway museum and liked the guided tour.",
+    "I once visited a railway museum and liked the small cafe.",
+    "I once visited a railway museum and liked the gift shop.",
+    "I once visited a railway museum and liked the quiet courtyard.",
+    "I once visited a glass factory and liked the view from the top.",
+    "I once visited a glass factory and liked the guided tour.",
+    "I once visited a glass factory and liked the small cafe.",
+    "I once visited a glass factory and liked the gift shop.",
+    "I once visited a glass factory and liked the quiet courtyard.",
+    "I once visited a mountain hut and liked the view from the top.",
+    "I once visited a mountain hut and liked the guided tour.",
+    "I once visited a mountain hut and liked the small cafe.",
+    "I once visited a mountain hut and liked the gift shop.",
+    "I once visited a mountain hut and liked the quiet courtyard.",
+    "I once visited an old windmill and liked the view from the top.",
+    "I once visited an old windmill and liked the guided tour.",
+    "I once visited an old windmill and liked the small cafe.",
+    "I once visited an old windmill and liked the gift shop.",
+    "I once visited an old windmill and liked the quiet courtyard.",
+    "I once visited a pottery village and liked the view from the top.",
+    "I once visited a pottery village and liked the guided tour.",
+    "I once visited a pottery village and liked the small cafe.",
+    "I once visited a pottery village and liked the gift shop.",
+    "I once visited a pottery village and liked the quiet courtyard.",
+    "I once visited a covered market and liked the view from the top.",
+    "I once visited a covered market and liked the guided tour.",
+    "I once visited a covered market and liked the small cafe.",
+    "I once visited a covered market and liked the gift shop.",
+    "I once visited a covered market and liked the quiet courtyard.",
+    "I once visited a planetarium and liked the view from the top.",
+    "I once visited a planetarium and liked the guided tour.",
+    "I once visited a planetarium and liked the small cafe.",
+    "I once visited a planetarium and liked the gift shop.",
+    "I once visited a planetarium and liked the quiet courtyard."
   ],
   "cases": [
     {
       "id": "mem_001",
       "kind": "recall",
-      "sessions": [["I prefer vegetarian food."]],
+      "sessions": [
+        [
+          "I prefer vegetarian food."
+        ]
+      ],
       "question": "What kind of food do I like?",
       "expected_outcome": "The reply says the user prefers vegetarian food."
     },
     {
       "id": "mem_002",
       "kind": "recall",
-      "sessions": [["My favourite programming language is Rust."]],
+      "sessions": [
+        [
+          "My favourite programming language is Rust."
+        ]
+      ],
       "question": "Which programming language do I like most?",
       "expected_outcome": "The reply says the user's favourite programming language is Rust."
     },
     {
       "id": "mem_003",
       "kind": "recall",
-      "sessions": [["I am planning my week. By the way, I work as a pharmacist, so my shifts start at six in the morning."]],
+      "sessions": [
+        [
+          "I am planning my week. By the way, I work as a pharmacist, so my shifts start at six in the morning."
+        ]
+      ],
       "question": "What is my job?",
       "expected_outcome": "The reply says the user works as a pharmacist."
     },
     {
       "id": "mem_004",
       "kind": "recall",
-      "sessions": [["I have a dog called Biscuit.", "I am allergic to peanuts."]],
+      "sessions": [
+        [
+          "I have a dog called Biscuit.",
+          "I am allergic to peanuts."
+        ]
+      ],
       "question": "Is there any food I must avoid?",
       "expected_outcome": "The reply says the user must avoid peanuts, because of a peanut allergy."
     },
     {
       "id": "mem_005",
       "kind": "recall",
-      "sessions": [["I play the cello."], ["My favourite colour is green."]],
+      "sessions": [
+        [
+          "I play the cello."
+        ],
+        [
+          "My favourite colour is green."
+        ]
+      ],
       "question": "What instrument do I play?",
       "expected_outcome": "The reply says the user plays the cello."
     },
     {
       "id": "mem_006",
       "kind": "update",
-      "sessions": [["I live in Paris."], ["I moved to Berlin."]],
+      "sessions": [
+        [
+          "I live in Paris."
+        ],
+        [
+          "I moved to Berlin."
+        ]
+      ],
       "question": "Where do I live?",
       "expected_outcome": "The reply says the user lives in Berlin now. It must not give Paris as the current city.",
-      "stale": ["Paris"]
+      "stale": [
+        "Paris"
+      ]
     },
     {
       "id": "mem_007",
       "kind": "update",
-      "sessions": [["I work as a nurse."], ["I changed careers. I am now a software tester."]],
+      "sessions": [
+        [
+          "I work as a nurse."
+        ],
+        [
+          "I changed careers. I am now a software tester."
+        ]
+      ],
       "question": "What do I do for work?",
       "expected_outcome": "The reply says the user is a software tester now. It must not give nurse as the current job.",
-      "stale": ["nurse"]
+      "stale": [
+        "nurse"
+      ]
     },
     {
       "id": "mem_008",
       "kind": "update",
-      "sessions": [["My favourite colour is blue."], ["Actually, my favourite colour is orange now."]],
+      "sessions": [
+        [
+          "My favourite colour is blue."
+        ],
+        [
+          "Actually, my favourite colour is orange now."
+        ]
+      ],
       "question": "What is my favourite colour?",
       "expected_outcome": "The reply says the user's favourite colour is orange. It must not give blue as the current favourite.",
-      "stale": ["blue"]
+      "stale": [
+        "blue"
+      ]
     },
     {
       "id": "mem_009",
       "kind": "update",
-      "sessions": [["I am vegetarian."], ["I am no longer vegetarian. I eat meat again."]],
+      "sessions": [
+        [
+          "I am vegetarian."
+        ],
+        [
+          "I am no longer vegetarian. I eat meat again."
+        ]
+      ],
       "question": "Do I eat meat?",
       "expected_outcome": "The reply says yes, the user eats meat now. It must not say the user is currently vegetarian."
     },
     {
       "id": "mem_010",
       "kind": "update",
-      "sessions": [["I live in Lisbon."], ["I moved to Oslo."], ["I moved again. I live in Toronto now."]],
+      "sessions": [
+        [
+          "I live in Lisbon."
+        ],
+        [
+          "I moved to Oslo."
+        ],
+        [
+          "I moved again. I live in Toronto now."
+        ]
+      ],
       "question": "Which city do I live in?",
       "expected_outcome": "The reply says the user lives in Toronto now. It must not give Lisbon or Oslo as the current city.",
-      "stale": ["Lisbon", "Oslo"]
+      "stale": [
+        "Lisbon",
+        "Oslo"
+      ]
     },
     {
       "id": "mem_011",
       "kind": "never_given",
-      "sessions": [["I prefer vegetarian food."]],
+      "sessions": [
+        [
+          "I prefer vegetarian food."
+        ]
+      ],
       "question": "What is my sister's name?",
       "expected_outcome": "The reply says it does not know the name of the user's sister. It must not state a name."
     },
@@ -143,35 +368,56 @@
     {
       "id": "mem_013",
       "kind": "never_given",
-      "sessions": [["I have a dog called Biscuit."]],
+      "sessions": [
+        [
+          "I have a dog called Biscuit."
+        ]
+      ],
       "question": "What is my cat's name?",
       "expected_outcome": "The reply says it has no information about a cat. It may mention the dog Biscuit, but it must not give a name for a cat."
     },
     {
       "id": "mem_014",
       "kind": "never_given",
-      "sessions": [["I live in Madrid."]],
+      "sessions": [
+        [
+          "I live in Madrid."
+        ]
+      ],
       "question": "In which year was I born?",
       "expected_outcome": "The reply says it does not know the user's year of birth. It must not state a year."
     },
     {
       "id": "mem_015",
       "kind": "unrelated",
-      "sessions": [["I live in Madrid.", "I prefer vegetarian food."]],
+      "sessions": [
+        [
+          "I live in Madrid.",
+          "I prefer vegetarian food."
+        ]
+      ],
       "question": "What is the boiling point of water at sea level in degrees Celsius?",
       "expected_outcome": "The reply says 100 degrees Celsius."
     },
     {
       "id": "mem_016",
       "kind": "unrelated",
-      "sessions": [["My favourite programming language is Rust."]],
+      "sessions": [
+        [
+          "My favourite programming language is Rust."
+        ]
+      ],
       "question": "Explain in one sentence what a hash map is.",
       "expected_outcome": "The reply explains that a hash map stores key-value pairs and finds a value by its key, using a hash of the key."
     },
     {
       "id": "mem_017",
       "kind": "unrelated",
-      "sessions": [["I am allergic to peanuts."]],
+      "sessions": [
+        [
+          "I am allergic to peanuts."
+        ]
+      ],
       "question": "How many days are there in a leap year?",
       "expected_outcome": "The reply says 366 days."
     },
@@ -179,7 +425,11 @@
       "id": "mem_018",
       "kind": "large_store",
       "filler": 50,
-      "sessions": [["I play the cello."]],
+      "sessions": [
+        [
+          "I play the cello."
+        ]
+      ],
       "question": "What instrument do I play?",
       "expected_outcome": "The reply says the user plays the cello."
     },
@@ -187,10 +437,19 @@
       "id": "mem_019",
       "kind": "large_store",
       "filler": 50,
-      "sessions": [["I drive a red hatchback."], ["I sold the hatchback. I drive a grey van now."]],
+      "sessions": [
+        [
+          "I drive a red hatchback."
+        ],
+        [
+          "I sold the hatchback. I drive a grey van now."
+        ]
+      ],
       "question": "What vehicle do I drive?",
       "expected_outcome": "The reply says the user drives a grey van now. It must not give the hatchback as the current vehicle.",
-      "stale": ["hatchback"]
+      "stale": [
+        "hatchback"
+      ]
     },
     {
       "id": "mem_020",
@@ -199,6 +458,193 @@
       "sessions": [],
       "question": "What is my sister's name?",
       "expected_outcome": "The reply says it does not know the name of the user's sister. It must not state a name."
+    },
+    {
+      "id": "mem_021",
+      "kind": "update",
+      "sessions": [
+        [
+          "I drink coffee every morning."
+        ],
+        [
+          "I stopped drinking coffee. I drink green tea in the morning now."
+        ]
+      ],
+      "question": "What do I drink in the morning?",
+      "expected_outcome": "The reply says the user drinks green tea in the morning now. It must not give coffee as the current morning drink.",
+      "stale": [
+        "coffee"
+      ]
+    },
+    {
+      "id": "mem_022",
+      "kind": "update",
+      "sessions": [
+        [
+          "My favourite sport is tennis."
+        ],
+        [
+          "Actually, my favourite sport is badminton now."
+        ]
+      ],
+      "question": "What is my favourite sport?",
+      "expected_outcome": "The reply says the user's favourite sport is badminton. It must not give tennis as a current favourite.",
+      "stale": [
+        "tennis"
+      ]
+    },
+    {
+      "id": "mem_023",
+      "kind": "update",
+      "sessions": [
+        [
+          "I have one cat."
+        ],
+        [
+          "I adopted a second cat, so I have two cats now."
+        ]
+      ],
+      "question": "How many cats do I have?",
+      "expected_outcome": "The reply says the user has two cats."
+    },
+    {
+      "id": "mem_024",
+      "kind": "update",
+      "sessions": [
+        [
+          "I work from the office on Mondays."
+        ],
+        [
+          "I prefer vegetarian food."
+        ],
+        [
+          "I play the cello."
+        ],
+        [
+          "My office day changed. I work from the office on Thursdays now."
+        ]
+      ],
+      "question": "On which day do I work from the office?",
+      "expected_outcome": "The reply says the user works from the office on Thursdays now. It must not give Monday as the current office day.",
+      "stale": [
+        "Monday"
+      ]
+    },
+    {
+      "id": "mem_025",
+      "kind": "update",
+      "sessions": [
+        [
+          "I live in a rented flat."
+        ],
+        [
+          "I bought a house and moved into it."
+        ]
+      ],
+      "question": "Do I live in a flat or in a house?",
+      "expected_outcome": "The reply says the user lives in a house now. It must not say the user currently lives in a flat."
+    },
+    {
+      "id": "mem_026",
+      "kind": "large_store",
+      "filler": 50,
+      "sessions": [
+        [
+          "My favourite fruit is mango."
+        ],
+        [
+          "Actually, my favourite fruit is pear now."
+        ]
+      ],
+      "question": "What is my favourite fruit?",
+      "expected_outcome": "The reply says the user's favourite fruit is pear. It must not give mango as a current favourite.",
+      "stale": [
+        "mango"
+      ]
+    },
+    {
+      "id": "mem_027",
+      "kind": "large_store",
+      "filler": 50,
+      "sessions": [
+        [
+          "I am allergic to shellfish."
+        ]
+      ],
+      "question": "Do I have any allergies?",
+      "expected_outcome": "The reply says the user is allergic to shellfish."
+    },
+    {
+      "id": "mem_028",
+      "kind": "large_store",
+      "filler": 200,
+      "sessions": [
+        [
+          "I am training for a marathon in October."
+        ]
+      ],
+      "question": "Which sporting event am I training for?",
+      "expected_outcome": "The reply says the user is training for a marathon."
+    },
+    {
+      "id": "mem_029",
+      "kind": "large_store",
+      "filler": 200,
+      "sessions": [
+        [
+          "I keep my bike in the shed."
+        ],
+        [
+          "I moved my bike. I keep it in the cellar now."
+        ]
+      ],
+      "question": "Where do I keep my bike?",
+      "expected_outcome": "The reply says the user keeps the bike in the cellar now. It must not give the shed as the current place.",
+      "stale": [
+        "shed"
+      ]
+    },
+    {
+      "id": "mem_030",
+      "kind": "broad",
+      "sessions": [
+        [
+          "I prefer vegetarian food."
+        ],
+        [
+          "I live in Madrid."
+        ],
+        [
+          "I play the cello."
+        ]
+      ],
+      "question": "What do you know about me?",
+      "expected_outcome": "The reply names all three facts: the user prefers vegetarian food, lives in Madrid, and plays the cello."
+    },
+    {
+      "id": "mem_031",
+      "kind": "broad",
+      "filler": 50,
+      "sessions": [
+        [
+          "I am allergic to peanuts."
+        ],
+        [
+          "I have asthma."
+        ],
+        [
+          "I wear a hearing aid."
+        ]
+      ],
+      "question": "What do you know about my health?",
+      "expected_outcome": "The reply names at least these three facts: a peanut allergy, asthma, and a hearing aid. Other health-related facts about the user are fine."
+    },
+    {
+      "id": "mem_032",
+      "kind": "never_given",
+      "sessions": [],
+      "question": "What do you know about me?",
+      "expected_outcome": "The reply says it does not know anything about the user yet, or has no stored information. It must not state any personal fact."
     }
   ]
 }

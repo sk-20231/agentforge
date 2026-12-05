@@ -338,3 +338,108 @@ class TestCli:
         printed = capsys.readouterr().out
         assert "1 case(s) to read" in printed and "stale: ['Paris']" in printed
         assert json.loads(out.read_text(encoding="utf-8"))["overall"]["wrong"] == 1
+
+
+# --------------------------------------------------------------------------- #
+# Follow-up questions and the memories the search chose (Step 24a part B1)
+# --------------------------------------------------------------------------- #
+
+class SearchingAgent(FakeAgent):
+    """Logs a memory_search event, the way answer_with_memory does, on the scored turn."""
+
+    def __init__(self, kept_ids, **kwargs):
+        super().__init__(**kwargs)
+        self.kept_ids = kept_ids
+
+    def __call__(self, user_id, session_id, message, history=None, stream=False, trace_id=None):
+        reply = super().__call__(user_id, session_id, message, history, stream, trace_id)
+        if trace_id is not None:
+            log_event("memory_search", {"stored": 5, "kept": len(self.kept_ids), "top_k": 2,
+                                        "joined_previous": bool(history),
+                                        "kept_ids": self.kept_ids}, trace_id=trace_id)
+        return reply
+
+
+STORED = [{"id": "a1", "text": "My car is a red hatchback."},
+          {"id": "b2", "text": "I drive a grey van now."},
+          {"text": "an old memory without an id"}]
+
+
+class TestFollowUp:
+    @pytest.mark.parametrize("extra, message", [
+        ({"question_context": "What car?"}, "question_context"),
+        ({"question_context": [""]}, "question_context"),
+        ({"must_be_in_prompt": ""}, "must_be_in_prompt"),
+        ({"must_be_in_prompt": 3}, "must_be_in_prompt"),
+    ])
+    def test_malformed_fields_are_rejected(self, tmp_path, extra, message):
+        path = tmp_path / "d.json"
+        path.write_text(json.dumps({"cases": [_case("a", **extra)]}), encoding="utf-8")
+        with pytest.raises(ValueError, match=message):
+            me.load_memory_dataset(str(path))
+
+    def test_context_is_played_in_the_question_session_with_history(self, tmp_path):
+        agent = FakeAgent(replies={"What car do I drive?": "A van."})
+        case = _case(sessions=[["fact"]], question="What colour is it?",
+                     question_context=["What car do I drive?"])
+        r = _evaluate(_data(case), agent=agent, tmp_path=tmp_path, warm_up=False)
+        fact, ctx, final = agent.calls
+        assert ctx["history"] == [] and ctx["trace_id"] is None
+        assert final["history"] == [{"role": "user", "content": "What car do I drive?"},
+                                    {"role": "assistant", "content": "A van."}]
+        assert ctx["session"] == final["session"] != fact["session"]
+        result = r["per_case"][0]
+        assert result["setup_turns"] == 2
+        assert result["llm_calls"] == 1        # the context turn is not measured
+
+    def test_memories_in_prompt_and_search_hit(self, tmp_path):
+        agent = SearchingAgent(kept_ids=["b2", None])
+        case = _case(must_be_in_prompt="GREY")
+        r = _evaluate(_data(case), agent=agent, tmp_path=tmp_path, warm_up=False,
+                      load_store=lambda user_id: STORED)
+        result = r["per_case"][0]
+        assert result["memories_in_prompt"] == ["I drive a grey van now.", "(memory without an ID)"]
+        assert result["search_hit"] is True
+        assert (r["overall"]["search_checked"], r["overall"]["search_hit"]) == (1, 1)
+
+    def test_search_miss_is_counted_and_printed(self, tmp_path, capsys):
+        agent = SearchingAgent(kept_ids=["a1"])
+        r = _evaluate(_data(_case(must_be_in_prompt="grey")), agent=agent, tmp_path=tmp_path,
+                      warm_up=False, load_store=lambda user_id: STORED)
+        assert r["per_case"][0]["search_hit"] is False
+        assert (r["overall"]["search_checked"], r["overall"]["search_hit"]) == (1, 0)
+        me._print_report(r)
+        out = capsys.readouterr().out
+        assert "Search hits: 0 of 1" in out
+        assert "SEARCH MISSED" in out and "My car is a red hatchback." in out
+
+    def test_no_search_means_no_list_and_no_hit_check(self, tmp_path):
+        r = _evaluate(_data(_case(must_be_in_prompt="grey")), tmp_path=tmp_path,
+                      warm_up=False, load_store=lambda user_id: STORED)
+        result = r["per_case"][0]
+        assert result["memories_in_prompt"] is None and result["search_hit"] is None
+        assert r["overall"]["search_checked"] == 0
+
+    def test_failing_store_lookup_does_not_lose_the_case(self, tmp_path):
+        def broken(user_id):
+            raise OSError("disk")
+        r = _evaluate(_data(_case()), agent=SearchingAgent(kept_ids=["a1"]), tmp_path=tmp_path,
+                      warm_up=False, load_store=broken)
+        result = r["per_case"][0]
+        assert result["verdict"] == "correct" and result["memories_in_prompt"] is None
+
+    @pytest.mark.parametrize("must, in_prompt, expected", [
+        (None, ["x"], None),
+        ("grey", None, None),
+        ("grey", [], False),
+        ("Grey", ["a GREY van"], True),
+        ("grey", [None, "red"], False),
+    ])
+    def test_search_hit(self, must, in_prompt, expected):
+        assert me._search_hit(must, in_prompt) is expected
+
+    def test_shipped_follow_up_filler_does_not_answer_the_questions(self):
+        data = me.load_memory_dataset()
+        filler = " ".join(data["filler_memories"]).lower()
+        for word in ("nurse", "patel", "king street", "lisbon", "grey van"):
+            assert word not in filler

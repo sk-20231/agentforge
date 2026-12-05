@@ -336,6 +336,8 @@ Standalone question:"""
         return rewritten
 
     except Exception as exc:
-        # Never block retrieval because the rewrite failed.
-        logger.warning("rewrite_query: failed (%s), falling back to original query.", exc)
+        # Never block retrieval because the rewrite failed. Type only: an API
+        # error message can echo parts of the request (the user's history).
+        logger.warning("rewrite_query: failed (%s), falling back to original query.",
+                       type(exc).__name__)
         return user_input

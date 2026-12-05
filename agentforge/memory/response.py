@@ -55,31 +55,68 @@ def _memory_lines(memory: list[dict], with_dates: bool) -> str:
 
 
 def _memories_for_prompt(user_id: str, user_input: str, memory: list[dict],
-                         trace_id: str = None) -> list[dict]:
+                         trace_id: str = None, history: list[dict] = None) -> list[dict]:
     """The memories to put in the ANSWER prompt (Step 24a part B1).
 
     AGENT_MEMORY_ANSWER_TOP_K = 0, or a store that small: all of them, no
     embedding call. Otherwise the top K by similarity to the question, in save
     order. If the search fails, all memories are used: a longer prompt is
     better than an answer that misses a fact.
+
+    With chat ``history``, the search query is the previous user message
+    joined to this one (see ``_search_query``); the prompt keeps only the
+    user's own words.
+
+    The ``memory_search`` event records counts, whether the previous message
+    was joined, and ``kept_ids`` (memory IDs, ``None`` for a memory saved
+    before IDs existed) — never any text.
     """
     top_k = AGENT_MEMORY_ANSWER_TOP_K
     if top_k <= 0 or len(memory) <= top_k:
         return memory
+    query = _search_query(user_input, history)
+    joined = query != user_input
     try:
-        chosen = search_memories(user_id, user_input, top_k, memory=memory)
+        chosen = search_memories(user_id, query, top_k, memory=memory)
     except Exception as e:
         # Type only: an API error message can echo request details.
         logger.warning("answer_with_memory: memory search failed (%s); using all %d memories.",
                        type(e).__name__, len(memory))
         log_event("memory_search", {"stored": len(memory), "kept": len(memory),
-                                    "top_k": top_k, "fallback": type(e).__name__},
+                                    "top_k": top_k, "joined_previous": joined,
+                                    "fallback": type(e).__name__},
                   trace_id=trace_id)
         return memory
-    logger.info("answer_with_memory: searched %d memories, kept %d.", len(memory), len(chosen))
-    log_event("memory_search", {"stored": len(memory), "kept": len(chosen), "top_k": top_k},
+    logger.info("answer_with_memory: searched %d memories, kept %d (previous message joined: %s).",
+                len(memory), len(chosen), joined)
+    log_event("memory_search", {"stored": len(memory), "kept": len(chosen), "top_k": top_k,
+                                "joined_previous": joined,
+                                "kept_ids": [item.get("id") for item in chosen]},
               trace_id=trace_id)
     return chosen
+
+
+def _search_query(user_input: str, history: list[dict] = None) -> str:
+    """The text to embed for the memory search: the previous user message, if
+    any, joined to this one.
+
+    A follow-up such as "What colour is it?" says nothing about WHAT it asks
+    about, so on its own it can rank the right memory below the cut (measured:
+    rank 27 of 202). Joined to the previous user message ("What car do I
+    drive? What colour is it?") it ranked 2nd. Chosen over an LLM rewrite
+    (``conversation.rewrite_query``): no extra LLM call on every turn, and in
+    the same check the right memory was in the top 2 every time.
+    Only the user's own messages are used, never an assistant reply.
+    """
+    if not history or not user_input or not user_input.strip():
+        return user_input
+    for message in reversed(history):
+        if message.get("role") == "user":
+            previous = message.get("content")
+            if isinstance(previous, str) and previous.strip():
+                return f"{previous.strip()} {user_input.strip()}"
+            break
+    return user_input
 
 
 def answer_with_memory(
@@ -108,7 +145,7 @@ def answer_with_memory(
         memory = load_memory(user_id)
     except Exception:
         return "I couldn't load your saved information. Please try again."
-    memory = _memories_for_prompt(user_id, user_input, memory, trace_id)
+    memory = _memories_for_prompt(user_id, user_input, memory, trace_id, history=history)
 
     system_text = (
         "You are a helpful assistant. Use the user's stored personal "

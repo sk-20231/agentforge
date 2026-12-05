@@ -248,8 +248,42 @@ def test_search_is_logged_with_counts_only(mock_client, temp_memory_dir):
     with patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]), \
          patch("agentforge.memory.response.log_event") as log:
         answer_with_memory("u", "my secret question", trace_id="t1")
-    log.assert_called_once_with("memory_search", {"stored": 6, "kept": 3, "top_k": 3},
-                                trace_id="t1")
+    log.assert_called_once_with(
+        "memory_search",
+        {"stored": 6, "kept": 3, "top_k": 3, "joined_previous": False,
+         "kept_ids": ["m3", "m4", "m5"]},
+        trace_id="t1")
+    assert "secret" not in str(log.call_args)
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 3)
+@patch("agentforge.memory.response._client")
+def test_kept_ids_show_none_for_a_memory_saved_before_ids(mock_client, temp_memory_dir):
+    store = _store(6)
+    del store[5]["id"]
+    save_memory("u", store)
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("ok")
+    with patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]), \
+         patch("agentforge.memory.response.log_event") as log:
+        answer_with_memory("u", "question")
+    assert log.call_args[0][1]["kept_ids"] == ["m3", "m4", None]
+
+
+@patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 3)
+@patch("agentforge.memory.response._client")
+def test_follow_up_searches_with_the_previous_user_message_joined(mock_client, temp_memory_dir):
+    save_memory("u", _store(6))
+    mock_client.chat.completions.create.return_value = _make_mock_llm_response("grey")
+    history = [{"role": "user", "content": "What car do I drive?"},
+               {"role": "assistant", "content": "You drive a van."}]
+    with patch("agentforge.memory.semantic.get_embedding", return_value=[1.0, 0.0]) as emb, \
+         patch("agentforge.memory.response.log_event") as log:
+        answer_with_memory("u", "What colour is it?", history=history)
+    emb.assert_called_once_with("What car do I drive? What colour is it?")
+    assert log.call_args[0][1]["joined_previous"] is True
+    # The prompt keeps the user's own words, not the search query.
+    messages = mock_client.chat.completions.create.call_args[1]["messages"]
+    assert messages[-1] == {"role": "user", "content": "What colour is it?"}
 
 
 @patch("agentforge.memory.response.AGENT_MEMORY_ANSWER_TOP_K", 3)
@@ -264,7 +298,34 @@ def test_search_failure_falls_back_to_every_memory(mock_client, temp_memory_dir)
     assert all(f"fact {i}" in _memory_message(mock_client) for i in range(6))
     log.assert_called_once_with(
         "memory_search",
-        {"stored": 6, "kept": 6, "top_k": 3, "fallback": "RuntimeError"}, trace_id="t1")
+        {"stored": 6, "kept": 6, "top_k": 3, "joined_previous": False,
+         "fallback": "RuntimeError"}, trace_id="t1")
+
+
+@pytest.mark.parametrize("history, expected", [
+    (None, "What colour is it?"),
+    ([], "What colour is it?"),
+    # The LAST user message is joined, not an earlier one.
+    ([{"role": "user", "content": "first"}, {"role": "assistant", "content": "a"},
+      {"role": "user", "content": " What car do I drive? "}, {"role": "assistant", "content": "b"}],
+     "What car do I drive? What colour is it?"),
+    # Assistant replies and the compaction summary (role system) are never used.
+    ([{"role": "system", "content": "[Conversation summary so far]\nx"},
+      {"role": "assistant", "content": "You drive a van."}], "What colour is it?"),
+    # A last user message that is not usable text: nothing is joined.
+    ([{"role": "user", "content": "older"}, {"role": "user", "content": "   "}],
+     "What colour is it?"),
+    ([{"role": "user", "content": None}], "What colour is it?"),
+    ([{"role": "user", "content": ["not", "text"]}], "What colour is it?"),
+])
+def test_search_query(history, expected):
+    from agentforge.memory.response import _search_query
+    assert _search_query("What colour is it?", history) == expected
+
+
+def test_search_query_keeps_a_blank_question_as_is():
+    from agentforge.memory.response import _search_query
+    assert _search_query("  ", [{"role": "user", "content": "x"}]) == "  "
 
 
 @pytest.mark.parametrize("raw, expected", [(None, 0), ("10", 10), ("-5", 0)])

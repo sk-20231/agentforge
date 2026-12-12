@@ -218,8 +218,10 @@ class TestApprovalExpiry:
         assert issubclass(hitl_graph.ApprovalExpired, ValueError)
 
     def test_last_activity_counts_nested_graph_checkpoints(self):
-        # A nested graph saves its own, later checkpoints; the TTL must count
-        # from those, not from the parent's last one.
+        # A nested graph saves its own checkpoints, at or after the parent's last
+        # one; the TTL must count from the newest of ALL of them. Not asserted
+        # as strictly later than the parent's: the two times can be equal to
+        # the microsecond (#111).
         saver = InMemorySaver()
         child = _graph(saver)
 
@@ -234,8 +236,33 @@ class TestApprovalExpiry:
         _pause(parent, "sup-1")
         with patch.object(hitl_graph, "CHECKPOINTER", saver):
             parent_ts = datetime.fromisoformat(saver.get_tuple(_cfg("sup-1")).checkpoint["ts"])
-            assert hitl_graph.last_activity("sup-1") > parent_ts
+            saved = list(saver.list(_cfg("sup-1")))
+            nested = [datetime.fromisoformat(s.checkpoint["ts"]) for s in saved
+                      if s.config["configurable"].get("checkpoint_ns")]
+            assert nested                                   # the child's checkpoints are there
+            newest = max(datetime.fromisoformat(s.checkpoint["ts"]) for s in saved)
+            assert hitl_graph.last_activity("sup-1") == newest
+            assert newest >= max(nested) and newest >= parent_ts
             assert hitl_graph.is_paused("sup-1")
+
+    def test_last_activity_takes_a_later_nested_checkpoint(self):
+        # The same rule with fixed times, so it does not depend on timing: the
+        # test above cannot tell the two apart when their times are equal.
+        from langgraph.checkpoint.base import empty_checkpoint
+
+        saver = InMemorySaver()
+        start = datetime(2026, 12, 1, 9, 0, 0, tzinfo=timezone.utc)
+
+        def put(namespace, ts):
+            checkpoint = empty_checkpoint()
+            checkpoint["ts"] = ts.isoformat()
+            saver.put({"configurable": {"thread_id": "sup-2", "checkpoint_ns": namespace}},
+                      checkpoint, {}, {})
+
+        put("", start)                                  # the parent's last checkpoint
+        put("w:child", start + timedelta(seconds=5))    # the nested graph's, later
+        with patch.object(hitl_graph, "CHECKPOINTER", saver):
+            assert hitl_graph.last_activity("sup-2") == start + timedelta(seconds=5)
 
 
 # ------------------------------- startup sweep -------------------------------

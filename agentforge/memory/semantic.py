@@ -127,6 +127,29 @@ def search_memories(user_id: str, query: str, top_k: int,
     return top_k_in_save_order(memory, get_embedding(query.strip()), top_k)
 
 
+# Shown in place of the save time for a memory stored before memories had a
+# ``created_at`` field, or with a value that does not parse.
+MEMORY_DATE_UNKNOWN = "date unknown"
+
+
+def saved_at_label(created_at) -> str:
+    """A memory's save time as ``YYYY-MM-DD HH:MM:SS UTC``, or MEMORY_DATE_UNKNOWN.
+
+    Used by the ANSWER prompt (``memory.response``) and the profile update
+    (``memory.profile``), so both show the same time for the same memory.
+    """
+    if not created_at or not isinstance(created_at, str):
+        return MEMORY_DATE_UNKNOWN
+    try:
+        saved = datetime.fromisoformat(created_at)
+    except ValueError:
+        return MEMORY_DATE_UNKNOWN
+    if saved.tzinfo is not None:
+        saved = saved.astimezone(timezone.utc)
+    # A time without a zone is taken as UTC: store_memory always writes UTC.
+    return saved.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
 def store_memory(user_id: str, text: str):
     """Embed ``text`` and append it to the user's store.
 

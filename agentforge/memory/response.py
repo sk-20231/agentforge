@@ -2,16 +2,21 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from datetime import datetime, timezone
 
 from openai import OpenAI
 
 from agentforge.config import (
     OPENAI_MODEL, OPENAI_BASE_URL, AGENT_MEMORY_DATES_ENABLED, AGENT_MEMORY_ANSWER_TOP_K,
+    AGENT_MEMORY_PROFILE_ENABLED,
 )
-from agentforge.memory.semantic import load_memory, search_memories
+from agentforge.memory.profile import refresh_profile
+from agentforge.memory.semantic import (
+    MEMORY_DATE_UNKNOWN, load_memory, saved_at_label, search_memories,  # noqa: F401
+)
 from agentforge.logger import log_event, log_token_usage
-from agentforge.prompts import MEMORY_DATES_RULES, SPOTLIGHT_INSTRUCTIONS, history_for_chat
+from agentforge.prompts import (
+    MEMORY_DATES_RULES, MEMORY_PROFILE_RULES, SPOTLIGHT_INSTRUCTIONS, history_for_chat,
+)
 
 _client = None  # created on first API call, not at import time
 
@@ -23,23 +28,15 @@ def _get_client():
 
 logger = logging.getLogger(__name__)
 
-# Shown in place of the save time for a memory stored before memories had a
-# ``created_at`` field, or with a value that does not parse.
-MEMORY_DATE_UNKNOWN = "date unknown"
+# Moved to memory.semantic (the profile update uses it too); the old names stay
+# here so existing imports keep working. MEMORY_DATE_UNKNOWN is imported above.
+_saved_at_label = saved_at_label
 
 
-def _saved_at_label(created_at) -> str:
-    """A memory's save time as ``YYYY-MM-DD HH:MM:SS UTC``, or MEMORY_DATE_UNKNOWN."""
-    if not created_at or not isinstance(created_at, str):
-        return MEMORY_DATE_UNKNOWN
-    try:
-        saved = datetime.fromisoformat(created_at)
-    except ValueError:
-        return MEMORY_DATE_UNKNOWN
-    if saved.tzinfo is not None:
-        saved = saved.astimezone(timezone.utc)
-    # A time without a zone is taken as UTC: store_memory always writes UTC.
-    return saved.strftime("%Y-%m-%d %H:%M:%S UTC")
+def _profile_message(profile: dict) -> str:
+    """The profile's system message: its time (see MEMORY_PROFILE_RULES), then its text."""
+    return (f"Profile of the user (summary of the memories saved up to "
+            f"{saved_at_label(profile.get('covers_until'))}):\n{profile['text']}")
 
 
 def _memory_lines(memory: list[dict], with_dates: bool) -> str:
@@ -145,6 +142,10 @@ def answer_with_memory(
         memory = load_memory(user_id)
     except Exception:
         return "I couldn't load your saved information. Please try again."
+    # The profile is refreshed from the WHOLE store, before the search narrows it.
+    profile = None
+    if AGENT_MEMORY_PROFILE_ENABLED and memory:
+        profile = refresh_profile(user_id, memory, trace_id=trace_id)
     memory = _memories_for_prompt(user_id, user_input, memory, trace_id, history=history)
 
     system_text = (
@@ -166,17 +167,23 @@ def answer_with_memory(
         )
     else:
         logger.debug("answer_with_memory: %d memories in prompt, no save times.", len(memory))
+    if profile:
+        system_text = f"{system_text}\n\n{MEMORY_PROFILE_RULES}"
+        logger.debug("answer_with_memory: profile in prompt (%d of the stored memories in it).",
+                     profile["folded"])
 
     messages = [
         {
             "role": "system",
             "content": system_text,
         },
-        {
-            "role": "system",
-            "content": f"Known information about the user:\n{memory_text}",
-        },
     ]
+    if profile:
+        messages.append({"role": "system", "content": _profile_message(profile)})
+    messages.append({
+        "role": "system",
+        "content": f"Known information about the user:\n{memory_text}",
+    })
     if history:
         # Earlier assistant turns are external text re-entering the prompt (see
         # prompts.history_for_chat); the user's own turns stay as real messages.

@@ -43,6 +43,15 @@ check: the reply contains a value the case lists as replaced. It is reported
 next to the verdict and never changes it, because a correct reply may name the
 old value ("you moved from X to Y").
 
+With the core profile on (AGENT_MEMORY_PROFILE_ENABLED), each result also has
+``profile``: the calls, tokens and cost of every profile update in the case
+(setup turns and the question). These are NOT in the question turn's
+``llm_calls`` / ``prompt_tokens`` / ``cost_usd``, so those still mean "answer
+the question" and compare with runs made before the profile existed. In this
+eval a case seeds its filler memories straight into the store, so its first
+ANSWER turn adds all of them at once (up to 5 calls); a real user's profile
+grows a little on each turn.
+
 Every case runs as its own user in a temporary memory folder, with logs, tool
 pins and the corpus also pointed at temporary files. The real memory files are
 never read or written.
@@ -314,6 +323,47 @@ def _memories_in_prompt(log_path: str, trace_id: str, stored: list) -> Optional[
             for mid in events[-1]["kept_ids"]]
 
 
+def _log_size(log_path: str) -> int:
+    """The log file's size in bytes now (0 if it does not exist yet)."""
+    try:
+        return os.path.getsize(log_path)
+    except OSError:
+        return 0
+
+
+def _profile_usage(log_path: str, offset: int, trace_id: Optional[str]) -> dict:
+    """Profile-update usage logged since byte ``offset``: the whole case, plus
+    the part on the question turn (``trace_id``), which the caller takes out of
+    that turn's numbers. Cases run one after another, so everything after the
+    offset belongs to this case."""
+    from agentforge.memory.profile import PROFILE_UPDATE_OPERATION
+
+    usage = {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0}
+    on_question = dict(usage)
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(offset)
+            for raw in f:
+                try:
+                    record = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                payload = record.get("payload") or {}
+                if (record.get("event") != "token_usage"
+                        or payload.get("operation") != PROFILE_UPDATE_OPERATION):
+                    continue
+                targets = [usage] + ([on_question] if record.get("trace_id") == trace_id else [])
+                for target in targets:
+                    target["calls"] += 1
+                    target["prompt_tokens"] += payload.get("prompt_tokens", 0)
+                    target["completion_tokens"] += payload.get("completion_tokens", 0)
+                    target["cost_usd"] += payload.get("cost_usd", 0.0)
+    except FileNotFoundError:
+        pass
+    usage["cost_usd"] = round(usage["cost_usd"], 6)
+    return {**usage, "on_question": on_question}
+
+
 def _search_hit(must: Optional[str], in_prompt: Optional[list]) -> Optional[bool]:
     """Whether a chosen memory contains ``must`` (case ignored). None when the
     case has no ``must_be_in_prompt`` or no search ran (every memory was sent)."""
@@ -333,6 +383,7 @@ def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
     the user's stored memories, to turn search IDs into texts.
     """
     from agentforge.logger import compute_trace_cost, generate_trace_id
+    from agentforge.memory.profile import PROFILE_UPDATE_OPERATION, load_profile
 
     cid = case["id"]
     user_id = f"memeval_{cid}"
@@ -344,7 +395,10 @@ def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
         "trace_id": None, "operations": [], "llm_calls": 0, "prompt_tokens": 0,
         "completion_tokens": 0, "cost_usd": 0.0, "latency_ms": 0.0, "error": None,
         "memories_in_prompt": None, "search_hit": None,
+        "profile": {"calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cost_usd": 0.0},
+        "profile_text": None,
     }
+    log_start = _log_size(log_path)
 
     def play(session_id: str, messages: list) -> list:
         """Play ``messages`` as one session (history kept inside it); return the history."""
@@ -384,17 +438,27 @@ def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
             logger.warning("memory_eval: %s: memories_in_prompt failed: %s", cid, type(exc).__name__)
     result["search_hit"] = _search_hit(case.get("must_be_in_prompt"), result["memories_in_prompt"])
     cost = compute_trace_cost(tid, log_path)
+    # Profile updates are reported on their own, for the whole case; the
+    # question turn's numbers below are the answer only (see the module notes).
+    profile = _profile_usage(log_path, log_start, tid)
+    on_q = profile.pop("on_question")
+    try:  # the eval's users are invented, so the text is safe to keep in the run file
+        saved_profile = load_profile(user_id)
+        result["profile_text"] = saved_profile["text"] if saved_profile else None
+    except Exception as exc:  # a diagnostic field must not lose the case
+        logger.warning("memory_eval: %s: profile read failed: %s", cid, type(exc).__name__)
     verdict = judge(case["question"], reply, case["expected_outcome"])
     result.update({
         "reply": reply,
         "verdict": verdict["verdict"],
         "judge_reason": verdict.get("reason", ""),
         "stale_found": find_stale(reply, stale),
-        "operations": cost["operations"],
-        "llm_calls": cost["calls"],
-        "prompt_tokens": cost["prompt_tokens"],
-        "completion_tokens": cost["completion_tokens"],
-        "cost_usd": cost["cost_usd"],
+        "operations": [op for op in cost["operations"] if op != PROFILE_UPDATE_OPERATION],
+        "llm_calls": cost["calls"] - on_q["calls"],
+        "prompt_tokens": cost["prompt_tokens"] - on_q["prompt_tokens"],
+        "completion_tokens": cost["completion_tokens"] - on_q["completion_tokens"],
+        "cost_usd": round(cost["cost_usd"] - on_q["cost_usd"], 6),
+        "profile": profile,
     })
     return result
 
@@ -414,6 +478,12 @@ def _summarise(cases: list) -> dict:
         # Only cases where the search ran AND the case names what it must find.
         "search_checked": sum(1 for c in cases if c.get("search_hit") is not None),
         "search_hit": sum(1 for c in cases if c.get("search_hit") is True),
+        # Totals, not means: the profile cost lands on whichever turn adds memories.
+        "profile_calls": sum(c.get("profile", {}).get("calls", 0) for c in cases),
+        "profile_prompt_tokens": sum(c.get("profile", {}).get("prompt_tokens", 0) for c in cases),
+        "profile_completion_tokens": sum(c.get("profile", {}).get("completion_tokens", 0)
+                                         for c in cases),
+        "profile_cost_usd": round(sum(c.get("profile", {}).get("cost_usd", 0.0) for c in cases), 6),
     })
     return summary
 
@@ -485,7 +555,8 @@ def _run_config() -> dict:
     names = ("OPENAI_MODEL", "OPENAI_EMBEDDING_MODEL", "AGENT_MODEL_ROUTING_ENABLED",
              "AGENT_SUPERVISOR_ENABLED", "AGENT_INPUT_GUARDRAIL_ENABLED",
              "AGENT_OUTPUT_GUARDRAIL_ENABLED", "AGENT_MEMORY_DATES_ENABLED",
-             "AGENT_MEMORY_ANSWER_TOP_K")
+             "AGENT_MEMORY_ANSWER_TOP_K", "AGENT_MEMORY_PROFILE_ENABLED",
+             "AGENT_MEMORY_PROFILE_MAX_TOKENS")
     found = {n: getattr(config, n) for n in names if hasattr(config, n)}
     return found | {"JUDGE_TEMPERATURE": JUDGE_TEMPERATURE}
 
@@ -517,6 +588,12 @@ def _print_report(result: dict) -> None:
     if checked:
         print(f"  Search hits: {result['overall']['search_hit']} of {checked} case(s) where the "
               "memory search ran and the case names the memory it must find.")
+    overall = result["overall"]
+    if overall.get("profile_calls", 0):
+        print(f"  Profile updates (whole run, NOT in 'prompt tok' above): "
+              f"{overall['profile_calls']} call(s), {overall['profile_prompt_tokens']} prompt + "
+              f"{overall['profile_completion_tokens']} completion tokens, "
+              f"${overall['profile_cost_usd']:.4f}.")
     print("  Small set: read the counts, not percentages.")
     print(f"{'='*86}")
 
@@ -543,6 +620,8 @@ def _print_report(result: dict) -> None:
                 print(f"      in prompt ({len(c['memories_in_prompt'])} chosen by search):")
                 for text in c["memories_in_prompt"]:
                     print(f"        - {_short(text, 120)}")
+            if c.get("profile_text"):
+                print(f"      profile:  {_short(c['profile_text'], 700)}")
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

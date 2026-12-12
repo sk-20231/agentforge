@@ -137,6 +137,25 @@ AGENT_MEMORY_DATES_ENABLED = _env_flag("AGENT_MEMORY_DATES_ENABLED", False)
 # more than N facts. If the search fails, all memories are sent (fail safe).
 AGENT_MEMORY_ANSWER_TOP_K = max(0, int(os.environ.get("AGENT_MEMORY_ANSWER_TOP_K", "0")))
 
+# CORE PROFILE (Step 24a, part C). ON = each user also gets a short profile (a
+# summary of everything they saved), shown in the ANSWER prompt before the
+# memory list. The profile is updated when it is READ, on an ANSWER turn: the
+# memories saved since the last update are added to it by one LLM call per 50
+# memories (temperature 0). Updating at read time means one place covers every
+# code path that saves a memory (main.py, REACT, the supervisor). WHY: with a
+# top-K search, a broad question ("what do you know about me?") sees only K
+# memories; the profile gives the model the whole picture in about 100 words.
+# Cost: no call when nothing new was saved; otherwise one small LLM call per 50
+# new memories. If the update fails, the old profile is used (fail safe). OFF by
+# default until the memory eval shows it helps; off = the prompt is unchanged
+# and no profile file is written.
+AGENT_MEMORY_PROFILE_ENABLED = _env_flag("AGENT_MEMORY_PROFILE_ENABLED", False)
+# Hard cap on the profile update's reply (max_tokens). The update prompt asks for
+# at most 100 words (about 130 tokens), so the cap only cuts a reply that ignores
+# the word limit. A cut reply is still used, and a warning is logged.
+AGENT_MEMORY_PROFILE_MAX_TOKENS = max(
+    1, int(os.environ.get("AGENT_MEMORY_PROFILE_MAX_TOKENS", "150")))
+
 # Master switch. On by default, but a no-op unless `transformers`/`torch` are installed.
 AGENT_GUARDRAIL_ENABLED = _env_flag("AGENT_GUARDRAIL_ENABLED", True)
 # Which local injection classifier to load (a HuggingFace repo id, downloaded once,

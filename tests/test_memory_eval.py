@@ -443,3 +443,73 @@ class TestFollowUp:
         filler = " ".join(data["filler_memories"]).lower()
         for word in ("nurse", "patel", "king street", "lisbon", "grey van"):
             assert word not in filler
+
+
+# --------------------------------------------------------------------------- #
+# Core profile cost, reported on its own (Step 24a part C)
+# --------------------------------------------------------------------------- #
+
+class ProfileAgent(FakeAgent):
+    """Also logs a profile update on every turn, the way refresh_profile does."""
+
+    def __call__(self, user_id, session_id, message, history=None, stream=False, trace_id=None):
+        reply = super().__call__(user_id, session_id, message, history, stream, trace_id)
+        log_event("token_usage", {"prompt_tokens": 700, "completion_tokens": 90,
+                                  "cost_usd": 0.0002, "operation": "memory_profile_update"},
+                  trace_id=trace_id)
+        return reply
+
+
+class TestProfileCost:
+    def test_profile_is_counted_for_the_whole_case_and_kept_out_of_the_answer(self, tmp_path):
+        r = _evaluate(_data(_case(sessions=[["m1", "m2"]])), agent=ProfileAgent(),
+                      tmp_path=tmp_path, warm_up=False)
+        result = r["per_case"][0]
+        # The question turn: the answer only, as before the profile existed.
+        assert result["llm_calls"] == 1
+        assert result["prompt_tokens"] == 100
+        assert result["operations"] == ["fake"]
+        assert result["cost_usd"] == pytest.approx(0.001)
+        # Profile: the 2 setup turns + the question turn.
+        assert result["profile"] == {"calls": 3, "prompt_tokens": 2100,
+                                     "completion_tokens": 270, "cost_usd": 0.0006}
+        assert r["overall"]["profile_calls"] == 3
+        assert r["overall"]["profile_prompt_tokens"] == 2100
+
+    def test_each_case_counts_only_its_own_updates(self, tmp_path):
+        r = _evaluate(_data(_case("a", sessions=[["m1"]]), _case("b", sessions=[])),
+                      agent=ProfileAgent(), tmp_path=tmp_path)   # the warm-up logs one too
+        assert [c["profile"]["calls"] for c in r["per_case"]] == [2, 1]
+        assert r["overall"]["profile_calls"] == 3
+
+    def test_no_profile_means_zeros_and_no_report_line(self, tmp_path, capsys):
+        r = _evaluate(_data(_case()), tmp_path=tmp_path, warm_up=False)
+        assert r["per_case"][0]["profile"]["calls"] == 0
+        assert r["per_case"][0]["profile_text"] is None
+        me._print_report(r)
+        assert "Profile updates" not in capsys.readouterr().out
+
+    def test_report_prints_the_profile_cost_and_the_profile_of_a_case_to_read(self, tmp_path,
+                                                                              capsys):
+        from agentforge.memory import profile as prof
+
+        class SavingAgent(ProfileAgent):
+            def __call__(self, user_id, *args, **kwargs):
+                prof.save_profile(user_id, {"text": "Has a dog", "folded": 1,
+                                            "covers_until": None, "updated_at": "x"})
+                return super().__call__(user_id, *args, **kwargs)
+
+        r = _evaluate(_data(_case(question="q?")), tmp_path=tmp_path, warm_up=False,
+                      agent=SavingAgent(replies={"q?": "wrong reply"}))
+        assert r["per_case"][0]["profile_text"] == "Has a dog"
+        me._print_report(r)
+        out = capsys.readouterr().out
+        assert "Profile updates (whole run, NOT in 'prompt tok' above): 2 call(s)" in out
+        assert "profile:  Has a dog" in out
+
+    def test_result_records_the_profile_settings(self, tmp_path):
+        config = _evaluate(_data(_case()), tmp_path=tmp_path, warm_up=False)["config"]
+        from agentforge import config as cfg
+        # Values come from the environment, so compare with config, not a literal.
+        assert config["AGENT_MEMORY_PROFILE_ENABLED"] == cfg.AGENT_MEMORY_PROFILE_ENABLED
+        assert config["AGENT_MEMORY_PROFILE_MAX_TOKENS"] == cfg.AGENT_MEMORY_PROFILE_MAX_TOKENS

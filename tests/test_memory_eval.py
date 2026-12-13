@@ -231,6 +231,7 @@ class TestEvaluate:
 
     def test_default_store_writes_only_to_the_temporary_folder(self, tmp_path, monkeypatch):
         monkeypatch.setattr(semantic, "get_embedding", lambda text: [0.1, 0.2])
+        monkeypatch.setattr(semantic, "get_embeddings", lambda texts: [[0.1, 0.2]] * len(texts))
         real_dir = semantic.MEMORY_DIR
         r = me.evaluate(_data(_case(seed_memories=["seed"], sessions=[])), agent=FakeAgent(),
                         judge=judge_by_reply, tmpdir=str(tmp_path / "run"), verbose=False,
@@ -513,3 +514,44 @@ class TestProfileCost:
         # Values come from the environment, so compare with config, not a literal.
         assert config["AGENT_MEMORY_PROFILE_ENABLED"] == cfg.AGENT_MEMORY_PROFILE_ENABLED
         assert config["AGENT_MEMORY_PROFILE_MAX_TOKENS"] == cfg.AGENT_MEMORY_PROFILE_MAX_TOKENS
+
+
+# --------------------------------------------------------------------------- #
+# Seeding in one write (store_memories)
+# --------------------------------------------------------------------------- #
+
+class TestBulkSeeding:
+    def test_default_seeds_each_case_with_one_store_memories_call(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(semantic, "store_memories",
+                            lambda user_id, texts: calls.append((user_id, list(texts))))
+        me.evaluate(_data(_case("a", filler=2, seed_memories=["own seed"], sessions=[]),
+                          _case("b", sessions=[]), filler=["f1", "f2", "f3"]),
+                    agent=FakeAgent(), judge=judge_by_reply, tmpdir=str(tmp_path),
+                    verbose=False, warm_up=False)
+        # Filler first, then the case's own seeds, in order; a case with none is skipped.
+        assert calls == [("memeval_a", ["f1", "f2", "own seed"])]
+
+    def test_store_many_is_used_when_given(self, tmp_path):
+        seen = []
+        store = FakeStore()
+        _evaluate(_data(_case(filler=2, sessions=[]), filler=["f1", "f2"]), tmp_path=tmp_path,
+                  warm_up=False, store_obj=store,
+                  store_many=lambda user_id, texts: seen.append(list(texts)))
+        assert seen == [["f1", "f2"]]
+        assert store.items == {}                          # not stored one by one as well
+
+    def test_only_a_store_means_one_call_per_memory_as_before(self, tmp_path):
+        store = FakeStore()
+        _evaluate(_data(_case(filler=2, sessions=[]), filler=["f1", "f2"]), tmp_path=tmp_path,
+                  warm_up=False, store_obj=store)
+        assert store.items == {"memeval_m1": ["f1", "f2"]}
+
+    def test_a_failing_bulk_seed_is_an_agent_error_for_that_case_only(self, tmp_path):
+        def broken(user_id, texts):
+            raise RuntimeError("embeddings down")
+        r = _evaluate(_data(_case("a", filler=1, sessions=[]), _case("b", sessions=[]),
+                            filler=["f1"]), tmp_path=tmp_path, warm_up=False,
+                      store_many=broken)
+        assert [c["verdict"] for c in r["per_case"]] == ["agent_error", "correct"]
+        assert r["per_case"][0]["error"] == "RuntimeError"

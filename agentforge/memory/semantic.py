@@ -166,14 +166,65 @@ def store_memory(user_id: str, text: str):
     text = text.strip()
     memory = load_memory(user_id)
     embedding = get_embedding(text)
+    memory.append(_new_record(text, embedding))
+    save_memory(user_id, memory)
+
+
+def _new_record(text: str, embedding, created_at: str = None) -> dict:
+    """One memory record, as store_memory and store_memories save it; logs the write."""
     memory_id = uuid.uuid4().hex
     log_event("memory_write", {"memory_id": memory_id, **user_text_fields("text", text)})
-
-    memory.append({
+    return {
         "id": memory_id,
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created_at": created_at or datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "text": text,
-        "embedding": embedding
-    })
+        "embedding": embedding,
+    }
 
+
+# Texts per embeddings request in store_memories. The API takes up to 2048
+# inputs per request; 100 short memories stay far below its token limit too.
+EMBEDDING_BATCH_SIZE = 100
+
+
+def get_embeddings(texts: list[str]) -> list:
+    """Embeddings for ``texts``, in the same order: one API request per
+    EMBEDDING_BATCH_SIZE texts. Every text must be non-blank (see get_embedding)."""
+    vectors = []
+    for start in range(0, len(texts), EMBEDDING_BATCH_SIZE):
+        batch = [t.strip() for t in texts[start:start + EMBEDDING_BATCH_SIZE]]
+        response = _get_client().embeddings.create(model=OPENAI_EMBEDDING_MODEL, input=batch)
+        # The API returns one item per input with its position; sort to be safe.
+        vectors.extend(item.embedding for item in sorted(response.data, key=lambda d: d.index))
+    return vectors
+
+
+def store_memories(user_id: str, texts: list[str]) -> int:
+    """Store many memories at once: the same records as ``store_memory``, in
+    the given order, with batched embedding calls and ONE file write.
+
+    WHY: store_memory reads and re-writes the user's whole file for each
+    memory, so saving N memories one by one costs O(N^2): 200 memories took
+    230 s of file work alone (8.4 MB file). This is for bulk loads (the
+    memory eval's filler, an import); a chat turn still saves one memory.
+
+    All memories of one call get the same ``created_at`` (one second), and
+    file order is still save order. Blank or non-text items are skipped, as
+    store_memory skips them. Returns how many memories were stored. Errors
+    from the embedding call are raised before anything is written.
+    """
+    valid = [t.strip() for t in texts if isinstance(t, str) and t.strip()]
+    skipped = len(texts) - len(valid)
+    if skipped:
+        print(f"Warning: Skipping {skipped} invalid memory text(s).")
+    if not valid:
+        return 0
+    embeddings = get_embeddings(valid)
+    if len(embeddings) != len(valid):
+        # zip() would silently drop memories; nothing is written yet.
+        raise ValueError(f"got {len(embeddings)} embeddings for {len(valid)} texts")
+    memory = load_memory(user_id)
+    created_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    memory.extend(_new_record(text, vector, created_at) for text, vector in zip(valid, embeddings))
     save_memory(user_id, memory)
+    return len(valid)

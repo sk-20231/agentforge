@@ -228,3 +228,101 @@ class TestSearchMemories:
         with patch("agentforge.memory.semantic.get_embedding", side_effect=RuntimeError("down")):
             with pytest.raises(RuntimeError):
                 search_memories("u", "q", 2, memory=self.STORE)
+
+
+# ---------- store_memories: many memories, one file write ----------
+
+class TestStoreMemories:
+    def _embeddings(self, texts):
+        return [[float(i), 1.0] for i, _ in enumerate(texts)]
+
+    def test_records_match_store_memory_and_keep_order(self, temp_memory_dir, monkeypatch):
+        from agentforge.memory.semantic import store_memories
+        monkeypatch.setattr("agentforge.memory.semantic.get_embedding", lambda t: [9.0, 9.0])
+        monkeypatch.setattr("agentforge.memory.semantic.get_embeddings", self._embeddings)
+        store_memory("u", "first, saved alone")
+        assert store_memories("u", [" a ", "b", "c"]) == 3
+        memory = load_memory("u")
+        assert [m["text"] for m in memory] == ["first, saved alone", "a", "b", "c"]
+        assert [m["embedding"] for m in memory[1:]] == [[0.0, 1.0], [1.0, 1.0], [2.0, 1.0]]
+        assert set(memory[0]) == set(memory[1]) == {"id", "created_at", "text", "embedding"}
+        assert len({m["id"] for m in memory}) == 4
+        assert len({m["created_at"] for m in memory[1:]}) == 1     # one save time per call
+
+    def test_one_embedding_batch_and_one_file_write(self, temp_memory_dir, monkeypatch):
+        from agentforge.memory import semantic
+        batches, writes = [], []
+        monkeypatch.setattr(semantic, "get_embeddings",
+                            lambda texts: batches.append(list(texts)) or self._embeddings(texts))
+        real_save = semantic.save_memory
+        monkeypatch.setattr(semantic, "save_memory",
+                            lambda user_id, memory: writes.append(len(memory))
+                            or real_save(user_id, memory))
+        semantic.store_memories("u", [f"m{i}" for i in range(5)])
+        assert len(batches) == 1 and writes == [5]
+
+    def test_invalid_texts_are_skipped(self, temp_memory_dir, monkeypatch, capsys):
+        from agentforge.memory.semantic import store_memories
+        monkeypatch.setattr("agentforge.memory.semantic.get_embeddings", self._embeddings)
+        assert store_memories("u", ["ok", "", "   ", None, 5]) == 1
+        assert [m["text"] for m in load_memory("u")] == ["ok"]
+        assert "Skipping 4 invalid" in capsys.readouterr().out
+
+    def test_nothing_valid_means_no_call_and_no_file(self, temp_memory_dir, monkeypatch):
+        from agentforge.memory.semantic import store_memories
+        emb = MagicMock()
+        monkeypatch.setattr("agentforge.memory.semantic.get_embeddings", emb)
+        assert store_memories("u", []) == 0
+        assert store_memories("u", ["  "]) == 0
+        emb.assert_not_called()
+        assert not (temp_memory_dir / "user_u.json").exists()
+
+    @pytest.mark.parametrize("embeddings", [RuntimeError("down"), [[0.1, 0.2]]])
+    def test_embedding_error_or_short_reply_writes_nothing(self, temp_memory_dir, monkeypatch,
+                                                           embeddings):
+        from agentforge.memory.semantic import store_memories
+        effect = MagicMock(side_effect=embeddings) if isinstance(embeddings, Exception) \
+            else MagicMock(return_value=embeddings)
+        monkeypatch.setattr("agentforge.memory.semantic.get_embeddings", effect)
+        save_memory("u", [{"text": "kept", "embedding": [0.0]}])
+        with pytest.raises((RuntimeError, ValueError)):
+            store_memories("u", ["a", "b"])
+        assert [m["text"] for m in load_memory("u")] == ["kept"]
+
+    def test_logs_one_write_per_memory_without_text(self, temp_memory_dir, monkeypatch):
+        from agentforge.memory import semantic
+        events = []
+        monkeypatch.setattr(semantic, "log_event", lambda name, payload, **kw:
+                            events.append((name, payload)))
+        monkeypatch.setattr(semantic, "get_embeddings", self._embeddings)
+        semantic.store_memories("u", ["secret one", "secret two"])
+        assert [name for name, _ in events] == ["memory_write", "memory_write"]
+        assert "secret" not in repr(events)
+
+
+class TestGetEmbeddings:
+    def _client(self, monkeypatch, shuffle=False):
+        from agentforge.memory import semantic
+        client = MagicMock()
+
+        def create(model, input):
+            data = [MagicMock(index=i, embedding=[float(text[1:])]) for i, text in enumerate(input)]
+            response = MagicMock()
+            response.data = list(reversed(data)) if shuffle else data
+            return response
+        client.embeddings.create.side_effect = create
+        monkeypatch.setattr(semantic, "_client", client)
+        return client
+
+    def test_batches_of_100_in_order(self, monkeypatch):
+        from agentforge.memory.semantic import get_embeddings
+        client = self._client(monkeypatch)
+        vectors = get_embeddings([f"t{i}" for i in range(250)])
+        sizes = [len(c.kwargs["input"]) for c in client.embeddings.create.call_args_list]
+        assert sizes == [100, 100, 50]
+        assert vectors == [[float(i)] for i in range(250)]
+
+    def test_order_follows_the_index_not_the_reply_order(self, monkeypatch):
+        from agentforge.memory.semantic import get_embeddings
+        self._client(monkeypatch, shuffle=True)
+        assert get_embeddings(["t0", "t1", "t2"]) == [[0.0], [1.0], [2.0]]

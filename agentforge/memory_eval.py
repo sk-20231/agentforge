@@ -375,7 +375,8 @@ def _search_hit(must: Optional[str], in_prompt: Optional[list]) -> Optional[bool
 
 def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
               judge: Callable, store: Callable, count_memories: Callable,
-              load_store: Optional[Callable] = None) -> dict:
+              load_store: Optional[Callable] = None,
+              store_many: Optional[Callable] = None) -> dict:
     """One case: seed the store, play the sessions, ask the question, score the reply.
 
     An agent or store call that raises is recorded as ``agent_error`` with the
@@ -412,8 +413,12 @@ def _run_case(case: dict, filler_memories: list, log_path: str, agent: Callable,
         return history
 
     try:
-        for text in filler_memories[:case.get("filler", 0)] + case.get("seed_memories", []):
-            store(user_id, text)
+        seeds = filler_memories[:case.get("filler", 0)] + case.get("seed_memories", [])
+        if seeds and store_many is not None:
+            store_many(user_id, seeds)        # one file write for the whole seed
+        else:
+            for text in seeds:
+                store(user_id, text)
         for s, session in enumerate(case.get("sessions", [])):
             play(f"memeval-{cid}-s{s}", session)  # history dropped between sessions
         question_session = f"memeval-{cid}-question"
@@ -498,6 +503,7 @@ def evaluate(
     verbose: bool = True,
     warm_up: bool = True,
     load_store: Optional[Callable] = None,
+    store_many: Optional[Callable] = None,
 ) -> dict:
     """Run every case in ``data`` (the shape ``load_memory_dataset`` returns).
 
@@ -505,6 +511,13 @@ def evaluate(
     temperature 0, ``store`` to ``semantic.store_memory``, ``count_memories``
     to the size of ``semantic.load_memory`` and ``load_store`` to
     ``semantic.load_memory``; tests pass fakes.
+
+    Seeding (filler + ``seed_memories``): ``store_many(user_id, texts)`` when
+    given; with no ``store`` and no ``store_many`` it is
+    ``semantic.store_memories`` (one file write per case: seeding 200 memories
+    one by one took about 4 minutes of file work, see store_memories). A
+    caller that passes only ``store`` gets one ``store`` call per memory, as
+    before. Seeded memories of one case share one save time.
 
     Returns {config, overall, by_kind, per_case}.
     """
@@ -514,6 +527,8 @@ def evaluate(
         def judge(question, reply, expected):
             return judge_memory_answer(question, reply, expected, temperature=JUDGE_TEMPERATURE)
     from agentforge.memory import semantic
+    if store_many is None and store is None:
+        store_many = semantic.store_memories
     store = store or semantic.store_memory
     count_memories = count_memories or (lambda user_id: len(semantic.load_memory(user_id)))
     # Read at call time (not bound here) so the isolated MEMORY_DIR applies.
@@ -530,7 +545,7 @@ def evaluate(
             _warm_up(agent)
         for i, case in enumerate(cases):
             result = _run_case(case, filler, log_path, agent, judge, store, count_memories,
-                               load_store)
+                               load_store, store_many)
             per_case.append(result)
             if verbose:
                 stale = "  STALE" if result["stale_found"] else ""

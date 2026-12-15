@@ -174,7 +174,7 @@ def test_saved_at_label(created_at, label):
     assert _saved_at_label(created_at) == label
 
 
-def test_memory_dates_setting_is_off_by_default(monkeypatch):
+def test_memory_dates_setting_is_on_by_default(monkeypatch):
     """Run config.py again with the variable unset and no .env file loaded."""
     import runpy
     import sys
@@ -185,7 +185,7 @@ def test_memory_dates_setting_is_off_by_default(monkeypatch):
     no_dotenv = types.ModuleType("dotenv")
     no_dotenv.load_dotenv = lambda *args, **kwargs: False
     monkeypatch.setitem(sys.modules, "dotenv", no_dotenv)
-    assert runpy.run_path(config.__file__)["AGENT_MEMORY_DATES_ENABLED"] is False
+    assert runpy.run_path(config.__file__)["AGENT_MEMORY_DATES_ENABLED"] is True
 
 
 # ---------- Memory search in the ANSWER prompt (Step 24a part B1, AGENT_MEMORY_ANSWER_TOP_K) ----------
@@ -328,7 +328,7 @@ def test_search_query_keeps_a_blank_question_as_is():
     assert _search_query("  ", [{"role": "user", "content": "x"}]) == "  "
 
 
-@pytest.mark.parametrize("raw, expected", [(None, 0), ("10", 10), ("-5", 0)])
+@pytest.mark.parametrize("raw, expected", [(None, 10), ("0", 0), ("25", 25), ("-5", 0)])
 def test_answer_top_k_setting(monkeypatch, raw, expected):
     """Run config.py again with the variable set as given and no .env file loaded."""
     import runpy
@@ -344,3 +344,18 @@ def test_answer_top_k_setting(monkeypatch, raw, expected):
     no_dotenv.load_dotenv = lambda *args, **kwargs: False
     monkeypatch.setitem(sys.modules, "dotenv", no_dotenv)
     assert runpy.run_path(config.__file__)["AGENT_MEMORY_ANSWER_TOP_K"] == expected
+
+
+@pytest.mark.parametrize("raw", ["false", "0"])
+def test_memory_dates_setting_can_be_turned_off(monkeypatch, raw):
+    """The old prompt (no save times) stays one setting away."""
+    import runpy
+    import sys
+    import types
+    from agentforge import config
+
+    monkeypatch.setenv("AGENT_MEMORY_DATES_ENABLED", raw)
+    no_dotenv = types.ModuleType("dotenv")
+    no_dotenv.load_dotenv = lambda *args, **kwargs: False
+    monkeypatch.setitem(sys.modules, "dotenv", no_dotenv)
+    assert runpy.run_path(config.__file__)["AGENT_MEMORY_DATES_ENABLED"] is False

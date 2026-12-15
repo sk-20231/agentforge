@@ -28,7 +28,7 @@ So AgentForge's core is built from the ground up — every decision (chunk size,
 An interactive agent (CLI or Streamlit UI) that can:
 
 - **Classify intent** and route each message to the right pipeline (remember, act, reason, search docs, etc.)
-- **Remember things** using semantic memory (embeddings + cosine similarity)
+- **Remember things** using semantic memory (embeddings + cosine similarity). Each memory has a save time, so when a fact changes the newer memory wins, and only the 10 memories most similar to the question go into the prompt (see [decision #8](#8-memory--save-times-and-a-top-10-search-measured-before-they-were-turned-on))
 - **Use tools over MCP** — Wikipedia, weather (open-meteo), and HackerNews run as our own MCP servers, plus a third-party `fetch` server consumed over the protocol. All tool output is sanitized and wrapped as untrusted data to defend against indirect prompt injection; untrusted third-party servers also get a client-side SSRF URL guard
 - **Zero hardcoded tools** — both the ACT and ReAct pipelines discover and call every tool at runtime over MCP through a shared gateway; adding a tool means adding a server, not editing the agent
 - **Multi-step reasoning** — ReAct (Reason + Act) loop for complex tasks
@@ -121,6 +121,7 @@ flowchart TD
 | **Intent classification** | [`main.py` — `classify_intent`](agentforge/main.py) | One input can mean many actions — specialize per intent |
 | **Semantic memory** | [`memory/semantic.py`](agentforge/memory/semantic.py) | Long-term, queryable user context via embeddings |
 | **Embeddings + cosine similarity** | [`memory/semantic.py`](agentforge/memory/semantic.py) | Core primitive for "find things similar to this" |
+| **Memory evaluation + memory over time** | [`memory_eval.py`](agentforge/memory_eval.py) + [`memory/response.py`](agentforge/memory/response.py) | A memory store that only adds keeps old and new versions of a fact; save times and a top-K search fix most of it, measured on changed facts, large stores and facts never given |
 | **Tool calling** | [`tools/`](agentforge/tools/) | Deterministic operations + live external data |
 | **MCP (Model Context Protocol)** | [`mcp_client.py`](agentforge/mcp_client.py) + [`mcp_servers/`](mcp_servers/) | Zero hardcoded tools — both ACT and ReAct discover and call tools at runtime over MCP via one shared gateway |
 | **Runtime tool discovery as single source of truth** | [`mcp_client.py — MCPGateway`](agentforge/mcp_client.py) | Classifier and ReAct prompt both render the *discovered* tool list; adding an MCP server updates routing automatically — no prompt or registry edits |
@@ -271,6 +272,34 @@ Final run (46 cases, both arms interleaved, LLM judge at temperature 0, gpt-4o-m
 **Result: three of four criteria pass; the cost criterion fails (1.69× against a 1.6× limit). So the supervisor stays off by default.** Four more correct answers in 46 cost about $0.0003 more per turn at these prices — a bargain in absolute terms, but the criteria were fixed before the final run, and the point of fixing them was not to move them afterwards. `AGENT_SUPERVISOR_ENABLED=true` turns it on; the two harnesses below are how to re-measure it after the next cost change.
 
 See [`supervisor.py`](agentforge/supervisor.py), the planner eval (`python -m agentforge.evaluation --planner`) and the end-to-end comparison (`python -m agentforge.supervisor_compare`).
+
+---
+
+### 8. Memory — save times and a top-10 search, measured before they were turned on
+
+The memory store only adds. When a fact changes ("my favourite colour is orange now"), the old memory and the new one are both kept, and nothing says which is newer. The model then answers "your favourite colours are blue and orange". The answer prompt also held every stored memory, so it grew with the store: 3,190 tokens at 201 memories.
+
+A memory eval came first ([`memory_eval.py`](agentforge/memory_eval.py)): 36 cases across seven kinds (recall, changed fact, fact never given, unrelated question, large store, broad question, follow-up), up to 200 unrelated "filler" memories per case, and an LLM judge at temperature 0. It counts correct, wrong and "did not answer", plus **stale** answers (the reply still gives the old value). Then three changes, each behind a setting:
+
+- **Save times.** Every new memory gets an ID and a save time. With the setting on, the prompt shows each memory's time and a rule: when two memories disagree, the newer one is true now.
+- **Top-K search.** The answer pipeline puts only the K memories most similar to the question in the prompt, still in save order so the times keep working. A follow-up such as "What colour is it?" is searched together with the previous user message.
+- **Core profile.** A short summary of everything the user saved (at most 100 words), updated when it is read, shown before the memory list.
+
+**Measured against criteria fixed before the first run.** Three batches; each batch ran the three arms back to back, in a rotated order. gpt-4o-mini, 36 cases per run, 108 per arm:
+
+| | A: all off | B: save times + top 10 | C: B + profile |
+|---|---|---|---|
+| correct | 84 | **99** | 93 |
+| stale answers | 14 | **3** | 4 |
+| facts never given, answered wrongly | 1 | **0** | 3 |
+| median latency (range over the 3 runs) | 2.4–2.6 s | 2.4–2.6 s | 3.3–3.6 s |
+| prompt tokens, cases with 100+ memories | 2,385 | **1,831** | 1,833 |
+
+**Result: save times and the top-10 search are on by default; the profile stays off.** B beat A in every batch (by 4, 6 and 5 answers) with fewer stale answers and fewer invented facts. One part of the criteria did not hold: the alternative "same quality at half the tokens" path. On the large stores the saving is 23%, not 50%. B passed on quality, not on that path. The profile lost on every count. A summary drops what is *not* there: the profile listed only "Dog: Biscuit", so "What is my cat's name?" got "You don't have a cat" in all three runs. And with 200 filler memories, 100 words fill up with trivia. `AGENT_MEMORY_DATES_ENABLED=false` and `AGENT_MEMORY_ANSWER_TOP_K=0` restore the old behaviour.
+
+**Limits, stated rather than hidden.** Three cases fail in every arm, and none of the three settings causes them: a changed fact whose new memory keeps the old wording ([#104](https://github.com/sk-20231/agentforge/issues/104)), and two questions the intent classifier sends to the wrong pipeline ([#100](https://github.com/sk-20231/agentforge/issues/100)). 36 cases is a small set: read the counts, not percentages. One model was measured. Next: SQLite storage instead of one JSON file per user ([#108](https://github.com/sk-20231/agentforge/issues/108)), a searchable recall tier ([#109](https://github.com/sk-20231/agentforge/issues/109)), and a comparison with a production memory layer (Step 24b).
+
+See [`memory/response.py`](agentforge/memory/response.py), [`memory/profile.py`](agentforge/memory/profile.py) and the eval (`python -m agentforge.memory_eval`).
 
 ---
 

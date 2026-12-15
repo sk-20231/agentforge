@@ -122,12 +122,16 @@ AGENT_CONTEXT_COMPACTION_ENABLED = _env_flag("AGENT_CONTEXT_COMPACTION_ENABLED",
 # its save time, oldest first, and tells the model that when two memories
 # disagree the newer one is true now. WHY: memories are only added, so an old
 # fact and its replacement are both stored; without a time the model treats them
-# as two equal facts ("two favourite colours: blue and orange"). OFF by default
-# until the memory eval shows it helps; off = the prompt is unchanged.
-AGENT_MEMORY_DATES_ENABLED = _env_flag("AGENT_MEMORY_DATES_ENABLED", False)
+# as two equal facts ("two favourite colours: blue and orange"). ON by default
+# since the Step 24a close-out (memory eval, 3 runs per arm, together with the
+# top-K search below: 99 correct of 108 against 84 with both off, stale answers
+# 3 against 14). Old memories without a save time are shown as "date unknown".
+# Set it to false for the old prompt.
+AGENT_MEMORY_DATES_ENABLED = _env_flag("AGENT_MEMORY_DATES_ENABLED", True)
 
-# MEMORY SEARCH IN THE ANSWER PIPELINE (Step 24a, part B1). 0 (the default) =
-# put EVERY stored memory in the ANSWER prompt, as before. N > 0 = when the user
+# MEMORY SEARCH IN THE ANSWER PIPELINE (Step 24a, part B1). 0 = put EVERY
+# stored memory in the ANSWER prompt (the behaviour before Step 24a). N > 0 (the
+# default is 10, chosen in the Step 24a close-out with the dates above) = when the user
 # has more than N memories, embed the question and put only the N most similar
 # ones in the prompt, shown in save order (so the save times above still work).
 # A store of N or fewer memories is sent whole, with no extra embedding call.
@@ -135,7 +139,8 @@ AGENT_MEMORY_DATES_ENABLED = _env_flag("AGENT_MEMORY_DATES_ENABLED", False)
 # memories, 6,319 with save times). Cost of N > 0: one embedding call per
 # ANSWER turn. Risk: a broad question ("what do you know about me?") can need
 # more than N facts. If the search fails, all memories are sent (fail safe).
-AGENT_MEMORY_ANSWER_TOP_K = max(0, int(os.environ.get("AGENT_MEMORY_ANSWER_TOP_K", "0")))
+# Measured with 100+ memories: 23% fewer prompt tokens than sending them all.
+AGENT_MEMORY_ANSWER_TOP_K = max(0, int(os.environ.get("AGENT_MEMORY_ANSWER_TOP_K", "10")))
 
 # CORE PROFILE (Step 24a, part C). ON = each user also gets a short profile (a
 # summary of everything they saved), shown in the ANSWER prompt before the

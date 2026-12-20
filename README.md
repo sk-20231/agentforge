@@ -297,7 +297,21 @@ A memory eval came first ([`memory_eval.py`](agentforge/memory_eval.py)): 36 cas
 
 **Result: save times and the top-10 search are on by default; the profile stays off.** B beat A in every batch (by 4, 6 and 5 answers) with fewer stale answers and fewer invented facts. One part of the criteria did not hold: the alternative "same quality at half the tokens" path. On the large stores the saving is 23%, not 50%. B passed on quality, not on that path. The profile lost on every count. A summary drops what is *not* there: the profile listed only "Dog: Biscuit", so "What is my cat's name?" got "You don't have a cat" in all three runs. And with 200 filler memories, 100 words fill up with trivia. `AGENT_MEMORY_DATES_ENABLED=false` and `AGENT_MEMORY_ANSWER_TOP_K=0` restore the old behaviour.
 
-**Limits, stated rather than hidden.** Three cases fail in every arm, and none of the three settings causes them: a changed fact whose new memory keeps the old wording ([#104](https://github.com/sk-20231/agentforge/issues/104)), and two questions the intent classifier sends to the wrong pipeline ([#100](https://github.com/sk-20231/agentforge/issues/100)). 36 cases is a small set: read the counts, not percentages. One model was measured. Next: SQLite storage instead of one JSON file per user ([#108](https://github.com/sk-20231/agentforge/issues/108)), a searchable recall tier ([#109](https://github.com/sk-20231/agentforge/issues/109)), and a comparison with a production memory layer (Step 24b).
+**Limits, stated rather than hidden.** Three cases fail in every arm, and none of the three settings causes them: a changed fact whose new memory keeps the old wording ([#104](https://github.com/sk-20231/agentforge/issues/104)), and two questions the intent classifier sends to the wrong pipeline ([#100](https://github.com/sk-20231/agentforge/issues/100)). 36 cases is a small set: read the counts, not percentages. One model was measured. Next: SQLite storage instead of one JSON file per user ([#108](https://github.com/sk-20231/agentforge/issues/108)) and a searchable recall tier ([#109](https://github.com/sk-20231/agentforge/issues/109)).
+
+**Compared with Mem0, and Mem0 lost.** Open-source [Mem0](https://github.com/mem0ai/mem0) 2.2.1 replaced the store for saving and search: one LLM call per save pulls facts out of the message, and the answer side stayed the same. Same eval, same judge, 3 rotated batches, criteria fixed before the first run ([#116](https://github.com/sk-20231/agentforge/issues/116)):
+
+| | hand-built store | Mem0 |
+|---|---|---|
+| correct (needed for Mem0: at least 3 more) | **97** | 86 |
+| stale answers | **3** | 7 |
+| facts never given, answered wrongly | 1 | 1 |
+| case facts lost at save time | 0 | 0 |
+| filler messages that produced no memory | 0 | 6–7% |
+| memories with a date the message never gave | 0 | about 40% of filler |
+| work per save | one embedding call | one LLM call and embeddings, about 2.3 s |
+
+Mem0 2.2.1 only adds memories. For a changed fact it writes the change into a new memory ("changed careers from nurse to software tester"), so the old value stays in the store and the answer model repeats it. It also adds the save date to many memories as if it were the date of the event, and it keeps repeated copies that take places in the top 10. Even if the 2 answers lost to classifier variation and the 5 judged wrong only for an added date are counted as correct, Mem0 has 93. **No Mem0 code is merged.** The limit of this test: the case messages are short, clean facts, and Mem0 only sees what the classifier sends to memory. Mem0 is built to pull facts out of long, chatty conversations, and this eval does not measure that.
 
 See [`memory/response.py`](agentforge/memory/response.py), [`memory/profile.py`](agentforge/memory/profile.py) and the eval (`python -m agentforge.memory_eval`).
 

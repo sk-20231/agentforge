@@ -23,6 +23,7 @@ from agentforge.tools import (
     pending_tool_approval,
     resume_tool_loop,
     run_llm_with_tools,
+    classifier_tool_names,
     tool_catalog_for_classifier,
 )
 from agentforge.memory.semantic import (
@@ -640,10 +641,11 @@ Classify the user's intent into ONE of the following:
   honest answer would be "the model can't know that without an external lookup".
   Available tools:
 {available_tools}
-  ACT examples:
-  - "what's the weather in Tokyo" → get_weather (live data, model doesn't know)
-  - "latest news about OpenAI" → get_top_news (current events)
-  - "who is Ada Lovelace" → search_wikipedia (factual entity lookup)
+  The intent is always the label ACT, never the name of a tool.
+  ACT examples (the tool that would answer is in brackets):
+  - "what's the weather in Tokyo" → ACT (get_weather: live data, model doesn't know)
+  - "latest news about OpenAI" → ACT (get_top_news: current events)
+  - "who is Ada Lovelace" → ACT (search_wikipedia: factual entity lookup)
 - REACT → complex tasks requiring reasoning, planning, decomposition, or multiple steps
   Examples: planning a trip, scheduling tasks, comparing options, multi-step problem solving
 - ANSWER → informational response answerable from the model's own knowledge
@@ -724,6 +726,15 @@ Respond with a JSON object with exactly these keys:
         return _default_intent(user_input)
 
     intent = data.get("intent")
+    if not isinstance(intent, str):
+        return _default_intent(user_input)
+    if intent not in VALID_INTENTS and intent in classifier_tool_names():
+        # Issue #119: the model sometimes answers with the tool it would use
+        # ("search_wikipedia") in place of the label. A registered tool name can
+        # only mean ACT, so read it as ACT and do not fall back to ANSWER. The
+        # tool name comes from our own catalog — it is not user text.
+        log_event("intent_tool_name_as_label", {"tool": intent}, trace_id=trace_id)
+        intent = "ACT"
     if intent not in VALID_INTENTS:
         return _default_intent(user_input)
     memory_candidate = data.get("memory_candidate", "")

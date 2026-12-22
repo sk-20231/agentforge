@@ -91,6 +91,15 @@ def tool_catalog_for_classifier() -> str:
     )
 
 
+def classifier_tool_names() -> frozenset:
+    """Names of the tools in the classifier catalog. Empty before it is primed.
+
+    Does not start a discovery: the classifier calls
+    ``tool_catalog_for_classifier`` first, which primes the cache.
+    """
+    return frozenset(t["name"] for t in (_TOOL_CATALOG_CACHE or []))
+
+
 # Re-export individual tool functions so existing imports keep working.
 wikipedia_lookup = wikipedia.wikipedia_lookup
 get_weather = weather.get_weather

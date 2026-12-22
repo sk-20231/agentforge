@@ -238,3 +238,64 @@ class TestFactLabelledAsMemoryQuestion:
         mock_client.chat.completions.create.return_value = _make_mock_response(
             {"intent": label, "memory_candidate": "I am a nurse.", "reason": "r"})
         assert classify_intent("Explain vaccines. By the way, I am a nurse.")["intent"] == label
+
+
+# Issue #119: the model sometimes returns the tool it would use as the intent.
+# -------------------------------------------------------------------------
+
+class TestToolNameAsIntent:
+    @patch("agentforge.main.log_event")
+    @patch("agentforge.main._client")
+    def test_a_registered_tool_name_is_read_as_act(self, mock_client, mock_log):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "search_wikipedia", "memory_candidate": "", "reason": "lookup"})
+        result = classify_intent("who is Ada Lovelace", trace_id="t1")
+        assert result["intent"] == "ACT"
+        assert result["low_confidence"] is False
+        calls = [c for c in mock_log.call_args_list if c.args[0] == "intent_tool_name_as_label"]
+        assert len(calls) == 1
+        assert calls[0].args[1] == {"tool": "search_wikipedia"}
+        assert calls[0].kwargs["trace_id"] == "t1"
+
+    @patch("agentforge.main._client")
+    def test_an_unknown_name_still_falls_back(self, mock_client):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "delete_everything", "memory_candidate": "", "reason": "r"})
+        result = classify_intent("who is Ada Lovelace")
+        assert result["intent"] == "ANSWER"
+        assert result["low_confidence"] is True
+
+    @patch("agentforge.main._client")
+    def test_a_tool_name_is_not_accepted_when_the_catalog_is_empty(self, mock_client, monkeypatch):
+        import agentforge.tools as tools_mod
+        monkeypatch.setattr(tools_mod, "prime_tool_catalog", lambda force=False: [])
+        monkeypatch.setattr(tools_mod, "_TOOL_CATALOG_CACHE", [])
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "search_wikipedia", "memory_candidate": "", "reason": "r"})
+        assert classify_intent("who is Ada Lovelace")["low_confidence"] is True
+
+    @pytest.mark.parametrize("bad", [["ACT"], {"label": "ACT"}, 7, None])
+    @patch("agentforge.main._client")
+    def test_an_intent_that_is_not_text_falls_back(self, mock_client, bad):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": bad, "memory_candidate": "", "reason": "r"})
+        result = classify_intent("hello")
+        assert result["intent"] == "ANSWER"
+        assert result["low_confidence"] is True
+
+    @patch("agentforge.main._client")
+    def test_a_valid_label_writes_no_tool_name_log_line(self, mock_client):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "ACT", "memory_candidate": "", "reason": "r"})
+        with patch("agentforge.main.log_event") as mock_log:
+            assert classify_intent("weather in Oslo")["intent"] == "ACT"
+        assert not [c for c in mock_log.call_args_list if c.args[0] == "intent_tool_name_as_label"]
+
+    @patch("agentforge.main._client")
+    def test_the_prompt_never_shows_a_tool_name_as_the_label(self, mock_client):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "ACT", "memory_candidate": "", "reason": "r"})
+        classify_intent("weather in Oslo")
+        prompt = mock_client.chat.completions.create.call_args.kwargs["messages"][0]["content"]
+        for tool in ("get_weather", "get_top_news", "search_wikipedia"):
+            assert f"→ {tool}" not in prompt

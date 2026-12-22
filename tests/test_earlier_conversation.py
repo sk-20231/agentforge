@@ -125,6 +125,8 @@ class TestRunAgentWiring:
         from agentforge.main import run_agent
         run_agent("u1", "s1", "And what's the latest news there?", history=HISTORY)
         assert mock_tools.call_args.kwargs["history"] == HISTORY
+        # Issue #100: the classifier gets the same history, so it can read a follow-up.
+        assert mock_classify.call_args.kwargs["history"] == HISTORY
 
     @patch("agentforge.main.react_loop", return_value="news")
     @patch("agentforge.main.classify_intent")

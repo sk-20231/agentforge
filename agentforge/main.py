@@ -44,6 +44,11 @@ from agentforge.reasoning.react_engine import (
 )
 from agentforge.conversation import trim_history, compact_history, count_tokens
 from agentforge.reply import reply_text
+from agentforge.prompts import (
+    CLASSIFIER_STANDALONE_KEY,
+    classifier_earlier_block,
+    earlier_user_messages,
+)
 
 _client = None  # created on first API call, not at import time
 
@@ -271,7 +276,9 @@ def run_agent(
 
     try:
         with Span("intent_classification", trace_id=tid) as span:
-            intent_data = classify_intent(user_input, trace_id=tid)
+            # Issue #100: the classifier gets the user's recent earlier messages,
+            # so a short follow-up ("What colour is it?") can be understood.
+            intent_data = classify_intent(user_input, trace_id=tid, history=safe_history)
             # memory_candidate is the fact to store and reason can repeat the
             # user's words — both are user text (AGENT_LOG_USER_TEXT).
             span.payload = {
@@ -606,7 +613,16 @@ def _resume_pipeline(pending, thread_id: str, decision, approval_handler) -> str
 # Intent Classification (Phase 3.2)
 # -------------------------------
 
-def classify_intent(user_input: str, trace_id: str = None) -> dict:
+def classify_intent(user_input: str, trace_id: str = None, history: list = None) -> dict:
+    # ``history`` (issue #100) is optional: with none, or with no earlier user
+    # message in it, the prompt has no follow-up block. Only the user's own
+    # earlier messages are used — see prompts.classifier_earlier_block.
+    earlier_block = classifier_earlier_block(history)
+    if earlier_block:
+        # Counts only: the messages are user text (AGENT_LOG_USER_TEXT).
+        log_event("intent_follow_up_context",
+                  {"earlier_user_messages": len(earlier_user_messages(history)),
+                   "block_chars": len(earlier_block)}, trace_id=trace_id)
     # Prompt no longer needs "return ONLY valid JSON" instructions —
     # response_format={"type": "json_object"} enforces that at the API level.
     # The prompt still describes the expected keys and value constraints because
@@ -640,11 +656,17 @@ Classify the user's intent into ONE of the following:
   preferences, history, or what you know or remember about them. Use it even
   when you cannot tell whether anything was stored — the answer may then be
   that you do not know. A question is never REMEMBER.
+  A question about the user's OWN things, places, people or routines ("Where do
+  I …", "When do I usually …", "Who is my …") asks what you remember about
+  them. Label it RESPOND_WITH_MEMORY even when it could also be read as a
+  request for advice or for a lookup. Only a QUESTION gets this label.
   RESPOND_WITH_MEMORY examples:
   - "What is my name?"
   - "Which team do I support?"
   - "Do I have any pets?"
   - "do you remember where I went to school?"
+  - "Where do I leave my umbrella?"
+  - "What time do I usually get up?"
 - DOCS_QA → user wants an answer from uploaded/ingested documents (e.g. "what does the document say about X", "according to the docs", "search my files for")
 
 Rules for memory:
@@ -668,11 +690,11 @@ Examples NOT to save:
 - I am tired today
 - I want pizza right now
 
-User input:
+{earlier_block}User input:
 "{user_input}"
 
 Respond with a JSON object with exactly these keys:
-  "intent"           — one of the intent labels above
+{CLASSIFIER_STANDALONE_KEY if earlier_block else ""}  "intent"           — one of the intent labels above
   "memory_candidate" — plain text string, or empty string if nothing to save
   "reason"           — one sentence explaining the classification
 """

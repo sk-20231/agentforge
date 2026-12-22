@@ -195,3 +195,46 @@ class TestClassifierFollowUpContext:
         mock_client.chat.completions.create.return_value = _make_mock_response(_ANSWER)
         classify_intent("hi")
         assert not [c for c in mock_log.call_args_list if c.args[0] == "intent_follow_up_context"]
+
+
+# -------------------------------------------------------------------------
+# A plain fact labelled RESPOND_WITH_MEMORY (with a memory_candidate) is saved.
+# -------------------------------------------------------------------------
+
+class TestFactLabelledAsMemoryQuestion:
+    @patch("agentforge.main.log_event")
+    @patch("agentforge.main._client")
+    def test_statement_with_a_candidate_is_read_as_remember(self, mock_client, mock_log):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "RESPOND_WITH_MEMORY", "memory_candidate": "My neighbour is called Sam.",
+             "reason": "fact"})
+        result = classify_intent("My neighbour is called Sam", trace_id="t1")
+        assert result["intent"] == "REMEMBER"
+        assert result["memory_candidate"] == "My neighbour is called Sam."
+        assert result["low_confidence"] is False
+        calls = [c for c in mock_log.call_args_list if c.args[0] == "intent_fact_read_as_remember"]
+        assert len(calls) == 1
+        assert calls[0].args[1] == {"memory_candidate_chars": len("My neighbour is called Sam.")}
+        assert calls[0].kwargs["trace_id"] == "t1"
+
+    @pytest.mark.parametrize("message", ["Who is my neighbour?", "who is my neighbour ?  "])
+    @patch("agentforge.main._client")
+    def test_a_question_keeps_its_label_even_with_a_candidate(self, mock_client, message):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "RESPOND_WITH_MEMORY", "memory_candidate": "The user has a neighbour.",
+             "reason": "question"})
+        assert classify_intent(message)["intent"] == "RESPOND_WITH_MEMORY"
+
+    @pytest.mark.parametrize("candidate", ["", "   "])
+    @patch("agentforge.main._client")
+    def test_no_candidate_keeps_the_label(self, mock_client, candidate):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": "RESPOND_WITH_MEMORY", "memory_candidate": candidate, "reason": "r"})
+        assert classify_intent("tell me where I live")["intent"] == "RESPOND_WITH_MEMORY"
+
+    @pytest.mark.parametrize("label", ["ANSWER", "ACT", "REACT", "DOCS_QA", "IGNORE"])
+    @patch("agentforge.main._client")
+    def test_other_labels_are_not_changed(self, mock_client, label):
+        mock_client.chat.completions.create.return_value = _make_mock_response(
+            {"intent": label, "memory_candidate": "I am a nurse.", "reason": "r"})
+        assert classify_intent("Explain vaccines. By the way, I am a nurse.")["intent"] == label

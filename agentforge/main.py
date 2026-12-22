@@ -656,10 +656,12 @@ Classify the user's intent into ONE of the following:
   preferences, history, or what you know or remember about them. Use it even
   when you cannot tell whether anything was stored — the answer may then be
   that you do not know. A question is never REMEMBER.
-  A question about the user's OWN things, places, people or routines ("Where do
-  I …", "When do I usually …", "Who is my …") asks what you remember about
-  them. Label it RESPOND_WITH_MEMORY even when it could also be read as a
-  request for advice or for a lookup. Only a QUESTION gets this label.
+  A question about the user's OWN things, places or routines ("Where do I …",
+  "When do I usually …") asks what you remember about them. Label it
+  RESPOND_WITH_MEMORY even when it could also be read as a request for advice
+  or for a lookup.
+  Only a QUESTION gets this label. A message that TELLS you a fact about the
+  user or the people in their life ("My neighbour is called Sam.") is REMEMBER.
   RESPOND_WITH_MEMORY examples:
   - "What is my name?"
   - "Which team do I support?"
@@ -730,6 +732,17 @@ Respond with a JSON object with exactly these keys:
     reason = data.get("reason", "")
     if not isinstance(reason, str):
         reason = ""
+    if (intent == "RESPOND_WITH_MEMORY" and memory_candidate.strip()
+            and not user_input.strip().endswith("?")):
+        # The two memory labels get mixed up: for a plain statement such as
+        # "My neighbour is called Sam." the model sometimes picks
+        # RESPOND_WITH_MEMORY and still fills memory_candidate — it knows there
+        # is a fact to save. With that label the fact was never saved. A real
+        # question comes back with an empty memory_candidate, and a message that
+        # ends with "?" is left alone. Lengths only: the candidate is user text.
+        log_event("intent_fact_read_as_remember",
+                  {"memory_candidate_chars": len(memory_candidate)}, trace_id=trace_id)
+        intent = "REMEMBER"
     # low_confidence=False: this is a clean, validated classification. The routing
     # layer (Step 28) reads this flag; a confident intent routes by difficulty.
     return {"intent": intent, "memory_candidate": memory_candidate, "reason": reason,

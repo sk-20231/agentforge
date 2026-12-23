@@ -102,15 +102,54 @@ def stream_llm_answer(user_input: str, trace_id: str = None) -> Iterator[str]:
 
 def run_react_agent(user_id: str, user_input: str, max_steps: int = 5,
                     approval_handler=None, trace_id: str = None,
-                    model: str = None, history: list = None) -> str:
+                    model: str = None, history: list = None,
+                    fact_saved: bool = False) -> str:
     """Delegates to the memory-aware ReAct loop.
 
     ``model`` (Step 28) is the routed model — REACT is the hard intent, so
     run_agent routes it to the frontier tier. None → OPENAI_MODEL.
+    ``fact_saved`` (issue #100): True when this message's fact is already
+    stored, so the loop does not store it again.
     """
     return react_loop(user_id, user_input, max_steps,
                       approval_handler=approval_handler, trace_id=trace_id,
-                      model=model, history=history)
+                      model=model, history=history, fact_saved=fact_saved)
+
+
+# Issue #100: a message can do something else AND state a lasting fact about the
+# user ("I am planning my week. By the way, I work as a pharmacist."). The
+# classifier labels it for the other part, and still returns the fact in
+# memory_candidate. For these labels the fact is stored before the pipeline
+# runs. REMEMBER stores in its own branch; IGNORE never stores.
+_FACT_SAVING_INTENTS = frozenset({"ACT", "REACT", "DOCS_QA", "ANSWER", "RESPOND_WITH_MEMORY"})
+
+
+def _save_fact_from_mixed_message(intent: str, memory_candidate, user_id: str,
+                                  tid: str) -> bool:
+    """Store the classifier's ``memory_candidate`` for a turn whose label is
+    not REMEMBER. Returns True when a fact was stored.
+
+    The candidate comes from the classifier, which reads only the user's own
+    messages (never tool output or an assistant reply), so this stores nothing
+    that the user did not say. A failed save must not end the turn: the user
+    still gets the answer, and the pipeline may still save the fact itself.
+    """
+    if intent not in _FACT_SAVING_INTENTS:
+        return False
+    if not isinstance(memory_candidate, str) or not memory_candidate.strip():
+        return False
+    try:
+        store_memory(user_id, memory_candidate)
+    except Exception as e:
+        # Type only: the message of an API error can repeat the request text.
+        log_event("intent_fact_save_failed",
+                  {"intent": intent, "error": type(e).__name__}, trace_id=tid)
+        return False
+    # Counts only: the candidate is user text (AGENT_LOG_USER_TEXT).
+    log_event("intent_fact_saved_with_other_intent",
+              {"intent": intent, "memory_candidate_chars": len(memory_candidate)},
+              trace_id=tid)
+    return True
 
 VALID_INTENTS = frozenset({"REMEMBER", "ACT", "REACT", "ANSWER", "IGNORE", "RESPOND_WITH_MEMORY", "DOCS_QA"})
 
@@ -324,6 +363,13 @@ def _route_turn(intent: str, low_confidence: bool, tid: str):
     return route
 
 
+def _log_act_save_skipped(memory_text, tid: str) -> None:
+    """ACT wanted to store a fact that run_agent already stored (issue #100)."""
+    log_event("act_memory_save_skipped",
+              {"reason": "fact_already_saved", "memory_text_chars": len(str(memory_text))},
+              trace_id=tid)
+
+
 # Returned by _run_supervised when the plan is unusable: run the classifier.
 _FALL_BACK_TO_CLASSIFIER = object()
 
@@ -394,6 +440,10 @@ def _run_pipeline(intent: str, memory_candidate, route, user_id: str, user_input
         log_event("trace_end", {"intent": intent}, trace_id=tid)
         return "Got it 👍 I'll remember that."
 
+    # Issue #100: any other label can still carry a fact (see the helper).
+    # ACT and REACT can also store a fact themselves, so they are told.
+    fact_saved = _save_fact_from_mixed_message(intent, memory_candidate, user_id, tid)
+
     # -------------------------------
     # ACT (Single tool execution)
     # -------------------------------
@@ -401,7 +451,8 @@ def _run_pipeline(intent: str, memory_candidate, route, user_id: str, user_input
         with Span("act_tool_pipeline", trace_id=tid) as span:
             tool_output = run_llm_with_tools(user_id, user_input, trace_id=tid,
                                              approval_handler=approval_handler,
-                                             model=route.model, history=safe_history)
+                                             model=route.model, history=safe_history,
+                                             fact_saved=fact_saved)
             try:
                 tool_output = json.loads(tool_output)
             except json.JSONDecodeError:
@@ -415,7 +466,10 @@ def _run_pipeline(intent: str, memory_candidate, route, user_id: str, user_input
             span.payload = {"reply_length": len(reply)}
 
         if store and memory_text:
-            store_memory(user_id, memory_text)
+            if fact_saved:
+                _log_act_save_skipped(memory_text, tid)
+            else:
+                store_memory(user_id, memory_text)
 
         log_event("trace_end", {"intent": intent}, trace_id=tid)
         return _scan_output(reply, tid)
@@ -431,7 +485,7 @@ def _run_pipeline(intent: str, memory_candidate, route, user_id: str, user_input
             result = run_react_agent(user_id, user_input,
                                      approval_handler=approval_handler,
                                      trace_id=tid, model=route.model,
-                                     history=safe_history)
+                                     history=safe_history, fact_saved=fact_saved)
             span.payload = {"reply_length": len(result)}
         log_event("trace_end", {"intent": intent}, trace_id=tid)
         return _scan_output(result, tid)
@@ -595,7 +649,12 @@ def _resume_pipeline(pending, thread_id: str, decision, approval_handler) -> str
             reply = reply_text(parsed.get("reply"), source="act_resume", trace_id=tid)
             span.payload = {"reply_length": len(reply)}
         if parsed.get("store_memory") and parsed.get("memory_text"):
-            store_memory(pending.user_id, parsed["memory_text"])
+            # Issue #100: the fact of this turn may have been stored before the
+            # pause. .get: a turn paused before that change has no such key.
+            if pending.values.get("fact_saved"):
+                _log_act_save_skipped(parsed["memory_text"], tid)
+            else:
+                store_memory(pending.user_id, parsed["memory_text"])
         log_event("trace_end", {"intent": "ACT", "resumed": True}, trace_id=tid)
         return _scan_output(reply, tid)
 
@@ -744,13 +803,16 @@ Respond with a JSON object with exactly these keys:
     if not isinstance(reason, str):
         reason = ""
     if (intent == "RESPOND_WITH_MEMORY" and memory_candidate.strip()
-            and not user_input.strip().endswith("?")):
+            and "?" not in user_input):
         # The two memory labels get mixed up: for a plain statement such as
         # "My neighbour is called Sam." the model sometimes picks
         # RESPOND_WITH_MEMORY and still fills memory_candidate — it knows there
-        # is a fact to save. With that label the fact was never saved. A real
-        # question comes back with an empty memory_candidate, and a message that
-        # ends with "?" is left alone. Lengths only: the candidate is user text.
+        # is a fact to save. REMEMBER gives such a message the short "I'll
+        # remember that" reply. A message with a "?" anywhere is left alone: it
+        # asks something, so it must reach a pipeline that answers ("Can you
+        # give an example? I am a beginner."); its fact is stored by
+        # run_agent all the same (_save_fact_from_mixed_message).
+        # Lengths only: the candidate is user text.
         log_event("intent_fact_read_as_remember",
                   {"memory_candidate_chars": len(memory_candidate)}, trace_id=trace_id)
         intent = "REMEMBER"

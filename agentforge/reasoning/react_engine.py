@@ -59,7 +59,8 @@ logger = logging.getLogger(__name__)
 
 def react_loop(user_id: str, user_input: str, max_steps: int = 5,
                approval_handler=None, trace_id: str = None,
-               model: str = None, history: list = None) -> str:
+               model: str = None, history: list = None,
+               fact_saved: bool = False) -> str:
     """Core ReAct reasoning loop (think → act → observe → repeat).
 
     Public entry point. Existing positional args are unchanged, so callers
@@ -79,11 +80,15 @@ def react_loop(user_id: str, user_input: str, max_steps: int = 5,
     ``history`` is the turn's (trimmed) chat history, given to the model as one
     wrapped data block so a follow-up like "and the news there?" can be
     resolved (issue #59). None → no block, as before.
+    ``fact_saved`` (issue #100) is True when run_agent already stored the fact
+    this message states. The loop then does not store its own ``memory_text``,
+    so one fact is not stored twice. False → the loop saves as before.
     """
     return run_interruptible(_react_loop_async(user_id, user_input, max_steps,
                                                approval_handler=approval_handler,
                                                trace_id=trace_id, model=model,
-                                               history=history))
+                                               history=history,
+                                               fact_saved=fact_saved))
 
 
 def resume_react_loop(thread_id: str, decision,
@@ -144,6 +149,7 @@ class _ReactState(TypedDict):
     raw: Optional[str]        # the model's JSON for the proposing step
     granted: list             # APPROVE_TURN grants as [server, tool] pairs (issue #6)
     reply: Optional[str]      # set once -> the graph ends
+    fact_saved: bool          # run_agent already stored this turn's fact (issue #100)
 
 
 @dataclass
@@ -187,7 +193,8 @@ def _recursion_limit(max_steps: int) -> int:
 
 async def _react_loop_async(user_id: str, user_input: str, max_steps: int = 5,
                             approval_handler=None, trace_id: str = None,
-                            model: str = None, history: list = None) -> str:
+                            model: str = None, history: list = None,
+                            fact_saved: bool = False) -> str:
     """Async ReAct loop with tools served over MCP (Step 17c.2).
 
     Tools are discovered at runtime and rendered into the prompt
@@ -206,13 +213,14 @@ async def _react_loop_async(user_id: str, user_input: str, max_steps: int = 5,
                if approval_handler is not None else None)
     async with mcp_gateway(trace_id, approval_handler=handler) as gw:
         initial = build_react_input(user_id, user_input, gw, max_steps=max_steps,
-                                    trace_id=trace_id, model=model, history=history)
+                                    trace_id=trace_id, model=model, history=history,
+                                    fact_saved=fact_saved)
         return await _run(initial, new_thread_id("react"), max_steps, gw, trace_id)
 
 
 def build_react_input(user_id: str, user_input: str, gw, max_steps: int = 5,
                       trace_id: str = None, model: str = None,
-                      history: list = None) -> dict:
+                      history: list = None, fact_saved: bool = False) -> dict:
     """The initial graph state for one ReAct turn, built inside an open gateway.
 
     Shared by ``react_loop`` and the supervisor's research worker (Step 21.2),
@@ -240,7 +248,7 @@ def build_react_input(user_id: str, user_input: str, gw, max_steps: int = 5,
         "user_id": user_id, "user_input": user_input, "messages": messages, "step": 0,
         "max_steps": max_steps, "model": model, "trace_id": trace_id,
         "tool_pending": False, "tool_name": None, "tool_input": None,
-        "raw": None, "granted": [], "reply": None,
+        "raw": None, "granted": [], "reply": None, "fact_saved": bool(fact_saved),
     }
 
 
@@ -471,7 +479,16 @@ async def _think_node(state: _ReactState) -> dict:
     # ---------- FINAL ----------
     if action.get("type") == "final":
         if data.get("store_memory") and data.get("memory_text"):
-            store_memory(state["user_id"], data["memory_text"])
+            # .get: a turn paused before issue #100 has no such key in its state.
+            if state.get("fact_saved"):
+                # run_agent stored this message's fact before the loop started;
+                # a second save would store the same fact twice. Length only.
+                log_event("react_memory_save_skipped",
+                          {"reason": "fact_already_saved",
+                           "memory_text_chars": len(str(data["memory_text"]))},
+                          trace_id=trace_id)
+            else:
+                store_memory(state["user_id"], data["memory_text"])
         # Always a string (issue #49): an object reply becomes text, and a null
         # reply becomes "" so it still ENDs the graph (None means "not set").
         reply = reply_text(data.get("reply"), source="react", trace_id=trace_id)

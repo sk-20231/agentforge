@@ -208,6 +208,7 @@ class _ActState(TypedDict):
     tool_messages: list       # one role:"tool" message per finished call
     granted: list             # APPROVE_TURN grants as [server, tool] pairs (issue #6)
     output: Optional[str]     # the loop's JSON-string result
+    fact_saved: bool          # run_agent already stored this turn's fact (issue #100)
 
 
 @dataclass
@@ -368,7 +369,7 @@ async def _run_act(graph_input, thread_id: str, gw,
 
 async def _run_tool_loop(messages: list, trace_id: str = None, approval_handler=None,
                          user_id: str = "", model: str = None,
-                         user_input: str = "") -> str:
+                         user_input: str = "", fact_saved: bool = False) -> str:
     """Open the shared MCP gateway, then run the ACT graph.
 
     ACT is MCP-only (Step 17c.1): every tool is discovered from the gateway; there
@@ -390,6 +391,7 @@ async def _run_tool_loop(messages: list, trace_id: str = None, approval_handler=
             "user_id": user_id, "user_input": user_input, "messages": messages,
             "model": model, "trace_id": trace_id, "tool_calls": [], "index": 0,
             "tool_messages": [], "granted": [], "output": None,
+            "fact_saved": bool(fact_saved),
         }
         return await _run_act(initial, new_thread_id("act"), gw, trace_id)
 
@@ -421,20 +423,24 @@ async def _resume_tool_loop_async(thread_id: str, decision, fallback=None) -> st
 
 def run_llm_with_tools(user_id: str, user_input: str, trace_id: str = None,
                        approval_handler=None, model: str = None,
-                       history: list = None) -> str:
+                       history: list = None, fact_saved: bool = False) -> str:
     """Discover MCP tools at runtime and execute the (MCP-only) tool loop.
 
     ``model`` (Step 28) is the routed model for this turn; None → OPENAI_MODEL,
     so pre-routing callers are unaffected. ACT is a routine intent (small tier),
     but a low-confidence route can still hand the frontier model here.
     ``history`` (issue #59) is the turn's trimmed chat history; None → none.
+    ``fact_saved`` (issue #100) is only kept in the turn's saved state. The
+    caller decides what to do with ``memory_text``; a resumed turn reads the
+    value back (main.resume_agent), so it does not store the same fact twice.
     """
     messages = build_messages(user_id, user_input, history=history)
     log_event("act_start", {"history_messages": len(history or [])}, trace_id=trace_id)
     return run_interruptible(_run_tool_loop(messages, trace_id,
                                             approval_handler=approval_handler,
                                             user_id=user_id, model=model,
-                                            user_input=user_input))
+                                            user_input=user_input,
+                                            fact_saved=fact_saved))
 
 
 def resume_tool_loop(thread_id: str, decision,

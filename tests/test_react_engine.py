@@ -183,6 +183,35 @@ class TestReactFinalAction:
 class TestReactToolDispatch:
     """Verify tool steps are dispatched over MCP (Step 17c.2)."""
 
+    # Issue #100: run_agent stored this message's fact before the loop started.
+    @patch("agentforge.reasoning.react_engine.store_memory")
+    @patch("agentforge.reasoning.react_engine.log_event")
+    @patch("agentforge.reasoning.react_engine.get_relevant_memories", return_value="")
+    @patch("agentforge.reasoning.react_engine._client")
+    def test_final_action_does_not_store_a_fact_that_is_already_stored(
+            self, mock_client, mock_mem, mock_log, mock_store):
+        memory_text = "User enjoys hiking on weekends."
+        mock_msg = MagicMock()
+        mock_msg.content = json.dumps({
+            "thought": "User likes hiking.", "action": {"type": "final"},
+            "reply": "Got it!", "store_memory": True, "memory_text": memory_text,
+        })
+        mock_client.chat.completions.create.return_value = MagicMock(
+            choices=[MagicMock(message=mock_msg)]
+        )
+
+        from agentforge.reasoning.react_engine import react_loop
+        with _patch_gateway(_FakeGateway()):
+            result = react_loop("u1", "I like hiking", max_steps=3, fact_saved=True)
+        assert result == "Got it!"
+        mock_store.assert_not_called()
+        skipped = [c for c in mock_log.call_args_list
+                   if c.args[0] == "react_memory_save_skipped"]
+        assert len(skipped) == 1
+        # Length only: the text is user text.
+        assert skipped[0].args[1] == {"reason": "fact_already_saved",
+                                      "memory_text_chars": len(memory_text)}
+
     @patch("agentforge.reasoning.react_engine.log_event")
     @patch("agentforge.reasoning.react_engine.get_relevant_memories", return_value="")
     @patch("agentforge.reasoning.react_engine._client")

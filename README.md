@@ -1,6 +1,6 @@
 # AgentForge
 
-> An AI agent with intent routing, semantic memory, RAG with citation guardrails, ReAct reasoning, tools over **MCP (Model Context Protocol)**, prompt-injection defences, human approval for risky tool calls, PII redaction on replies, CI eval gating, difficulty-based model routing, and full trace/cost observability. The core is built from primitives against the OpenAI API — so every moving part stays visible, debuggable, and tunable — then extended with the tools the industry actually runs on. Built to harden toward real, multi-user use.
+> An AI agent in Python where a feature is turned on only after a measurement, against pass rules that were fixed before the run. The features that failed are published too, with their numbers.
 
 ![CI](https://github.com/sk-20231/agentforge/actions/workflows/ci.yml/badge.svg)
 ![Eval Gate](https://github.com/sk-20231/agentforge/actions/workflows/eval.yml/badge.svg)
@@ -8,18 +8,41 @@
 ![Tests](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/sk-20231/agentforge/badges/tests.json)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
----
+## What was measured
 
-## Why this exists
+Each row is one decision. The pass rules were written down before the run and were not changed afterwards, except where the text says so.
 
-Owning the core of an agent — instead of deferring it to a framework — is what keeps the parts that matter for **debugging, evaluation, and scale** in your hands. Reach for a high-level framework first and those parts stay hidden:
+| Question | Result | Decision |
+|---|---|---|
+| Do save times and a top-10 search make memory answers better? | 99 of 108 correct, against 84 before. Answers that repeat an old value: 3, against 14. | On by default ([details](#8-memory--save-times-and-a-top-10-search-measured-before-they-were-turned-on)) |
+| Is [Mem0](https://github.com/mem0ai/mem0) better than the hand-built memory store? | Mem0 86 of 108 correct, hand-built store 97. | Mem0 not merged ([details](#8-memory--save-times-and-a-top-10-search-measured-before-they-were-turned-on)) |
+| Does a planner that splits a request into tasks pay for itself? | 38 of 46 correct, against 34. But 1.69× the tokens, and the limit was 1.6×. | Off by default: it failed the cost rule ([details](#7-supervisor--a-planner-above-the-pipelines-measured-before-it-was-turned-on)) |
+| Can the LLM judge that scores the answers be trusted? | Cohen's kappa 0.93 on 32 held-out cases. Unfaithful answers it passed: 0 of 9, against 1 of 9 for the first judge. | First judge replaced ([details](#how-far-the-faithfulness-judge-can-be-trusted)) |
+| Is a fact saved when it sits inside a request ("My wife Clara and I are going to Rome. What is the weather there?")? | 126 of 126 saved with a second extraction call, against 62 of 126 without. Wrong saves: 1 of 252. | Off by default; its latency is not measured yet ([#123](https://github.com/sk-20231/agentforge/pull/123)) |
 
-- What does retrieval actually return?
-- Why did the model hallucinate that citation?
-- Which prompt burned the token budget?
-- How do you *know* the new embedding model didn't regress quality?
+All runs use `gpt-4o-mini`. The sets are small, so read the counts, not percentages. The limits of each measurement are in its section.
 
-So AgentForge's core is built from the ground up — every decision (chunk size, similarity metric, routing logic, citation format, eval thresholds) is visible and tunable. **Then**, from that understanding, it integrates the tools the industry actually uses — **MCP (Model Context Protocol)** for tool/resource interop, including consuming a third-party server behind a client-side security boundary, and **LangGraph** for pausing a turn for human approval and for the planner–worker supervisor. The point isn't to avoid frameworks; it's to understand *what's really happening* behind an agent **and** be fluent with the tooling teams ship on.
+## What is in it
+
+- **One agent, several pipelines.** An intent classifier sends each message to memory, a tool call, a ReAct loop, document search (RAG), or a plain answer.
+- **Tools over MCP (Model Context Protocol), behind one security gateway.** Every tool is discovered at runtime. The gateway pins tool definitions, blocks requests to internal addresses (SSRF), asks a human before a risky call, and wraps every tool output as untrusted data.
+- **Human approval that survives a pause.** A risky tool call pauses the turn in LangGraph, saves it, and continues from the saved state after the decision.
+- **Evals in CI.** Retrieval recall and answer faithfulness run against the real model after a merge, and a drop fails the run.
+
+The core is written directly against the OpenAI API, so each part stays visible and can be measured. LangGraph and MCP are added where they do a job that is not worth rebuilding. The full list of features is in [What it does](#what-it-does).
+
+## Quick start
+
+```bash
+git clone https://github.com/sk-20231/agentforge.git
+cd agentforge
+python -m venv .venv && source .venv/bin/activate    # Windows: .venv\Scripts\activate
+pip install -r requirements.txt && pip install -e .
+cp .env.example .env                                 # then add OPENAI_API_KEY
+python run.py
+```
+
+Optional parts and all settings are in [Setup](#setup) and [Configuration](#configuration).
 
 ---
 

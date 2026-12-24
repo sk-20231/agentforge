@@ -161,6 +161,20 @@ AGENT_MEMORY_PROFILE_ENABLED = _env_flag("AGENT_MEMORY_PROFILE_ENABLED", False)
 AGENT_MEMORY_PROFILE_MAX_TOKENS = max(
     1, int(os.environ.get("AGENT_MEMORY_PROFILE_MAX_TOKENS", "150")))
 
+# FACT EXTRACTION FOR MIXED MESSAGES (issue #100). A message can ask for
+# something AND state a lasting fact about the user ("Explain what a pension is.
+# I am 58 and I retire in a few years."). The intent classifier labels it for
+# the request and should return the fact too, but for some messages it returns
+# no fact, so nothing is saved. ON = when the classifier returned no fact, the
+# label is not REMEMBER or IGNORE, and the message contains a first-person word
+# ("I", "my", "we"...), one extra small LLM call (temperature 0) reads the
+# message and returns the lasting fact, or nothing. WHY a separate call: two
+# changes to the classifier prompt fixed this and damaged the labels of
+# follow-up questions; this way the classifier prompt is not touched. Cost: one
+# small call on the turns described above. If the call fails, nothing is saved
+# and the turn goes on. OFF = no extra call; behaviour is unchanged.
+AGENT_FACT_EXTRACTION_ENABLED = _env_flag("AGENT_FACT_EXTRACTION_ENABLED", False)
+
 # Master switch. On by default, but a no-op unless `transformers`/`torch` are installed.
 AGENT_GUARDRAIL_ENABLED = _env_flag("AGENT_GUARDRAIL_ENABLED", True)
 # Which local injection classifier to load (a HuggingFace repo id, downloaded once,

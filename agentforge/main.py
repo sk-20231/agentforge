@@ -12,6 +12,7 @@ from agentforge.config import (
     AGENT_OUTPUT_GUARDRAIL_ENABLED,
     AGENT_CONTEXT_COMPACTION_ENABLED,
     AGENT_SUPERVISOR_ENABLED,
+    AGENT_FACT_EXTRACTION_ENABLED,
 )
 from agentforge import guardrail
 from agentforge import output_guardrail
@@ -32,6 +33,7 @@ from agentforge.memory.semantic import (
     get_embedding,
     store_memory,
 )
+from agentforge.memory.fact_extraction import extract_lasting_fact
 from agentforge.memory.response import answer_with_memory
 from agentforge.rag.qa import answer_from_docs
 from agentforge.logger import (
@@ -150,6 +152,23 @@ def _save_fact_from_mixed_message(intent: str, memory_candidate, user_id: str,
               {"intent": intent, "memory_candidate_chars": len(memory_candidate)},
               trace_id=tid)
     return True
+
+
+def _fact_for_mixed_message(intent: str, memory_candidate, user_input: str, tid: str):
+    """The fact to store for a turn whose label is not REMEMBER.
+
+    The classifier's ``memory_candidate`` when it gave one. If it gave none and
+    AGENT_FACT_EXTRACTION_ENABLED is on, one extra small call looks for a
+    lasting fact in the message (issue #100: for some mixed messages the
+    classifier returns no fact). Off, or a label that never stores a fact here:
+    the candidate is returned unchanged and no call is made.
+    """
+    if not AGENT_FACT_EXTRACTION_ENABLED or intent not in _FACT_SAVING_INTENTS:
+        return memory_candidate
+    if isinstance(memory_candidate, str) and memory_candidate.strip():
+        return memory_candidate
+    return extract_lasting_fact(user_input, trace_id=tid)
+
 
 VALID_INTENTS = frozenset({"REMEMBER", "ACT", "REACT", "ANSWER", "IGNORE", "RESPOND_WITH_MEMORY", "DOCS_QA"})
 
@@ -442,7 +461,8 @@ def _run_pipeline(intent: str, memory_candidate, route, user_id: str, user_input
 
     # Issue #100: any other label can still carry a fact (see the helper).
     # ACT and REACT can also store a fact themselves, so they are told.
-    fact_saved = _save_fact_from_mixed_message(intent, memory_candidate, user_id, tid)
+    fact = _fact_for_mixed_message(intent, memory_candidate, user_input, tid)
+    fact_saved = _save_fact_from_mixed_message(intent, fact, user_id, tid)
 
     # -------------------------------
     # ACT (Single tool execution)

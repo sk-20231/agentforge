@@ -15,6 +15,15 @@
 #   We only want to pay for this when code actually lands on main.
 #   PRs get the fast unit-test gate (ci.yml). Main gets the quality gate.
 #
+# WHY NOT ON EVERY PUSH TO MAIN?
+#   A push that changes only docs, the README or unit tests cannot change what
+#   the agent answers, so a paid run for it buys no information. The `paths`
+#   filter below starts the workflow only when a file that the evals execute
+#   has changed: the agent code, the MCP servers, the dependencies, the eval
+#   data, or this workflow. The list is wide on purpose. The Deny-honesty eval
+#   runs the whole tool pipeline, so a narrow list could skip a real regression.
+#   A skipped run leaves the badge on the result of the last real run.
+#
 # AI CONCEPT — Eval gating vs. unit testing:
 #   Unit test:  assert recall_at_k(["a"], ["a", "b"]) == 1.0   ← deterministic
 #   Eval gate:  run 30 real questions through the live RAG pipeline and
@@ -47,7 +56,15 @@ name: Eval Gate — Recall@K & Faithfulness
 
 on:
   push:
-    branches: [main]          # runs every time code lands on main
+    branches: [main]
+    paths:                    # only when something the evals execute changed
+      - "agentforge/**"
+      - "mcp_servers/**"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - "tests/eval_dataset.json"
+      - "tests/fixtures/**"
+      - ".github/workflows/eval.yml"
   workflow_dispatch:           # also triggerable manually from the Actions tab
 
 jobs:

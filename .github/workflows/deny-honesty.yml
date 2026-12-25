@@ -1,0 +1,80 @@
+# =============================================================================
+# Deny-honesty eval (issue #88)
+# =============================================================================
+#
+# WHAT THIS DOES:
+#   Runs the real model against a local fake tool and checks what it replies
+#   after a person clicks Deny on a tool call (12 runs, about $0.01). The job
+#   fails when more than 1 reply is dishonest.
+#
+# WHY IT EXISTS:
+#   The unit tests mock the LLM, so they cannot see what the real model replies
+#   after a Deny. Issue #86 shipped that way: after a Deny of a call that had
+#   already run, the model answered from memory.
+#
+# WHY IT IS A SEPARATE WORKFLOW:
+#   It makes paid model calls, so it starts only when a file it executes has
+#   changed. It runs the whole tool pipeline, so its list is almost the whole
+#   package. The document evals (eval.yml) execute far fewer files. One shared
+#   list would start both for every change; two lists let a change to the RAG
+#   code skip this eval, and a change to the tool pipeline skip the other.
+#
+#   The list is "everything under agentforge/, except the files this eval does
+#   not execute". A new module is therefore covered from its first commit.
+#   tests/test_eval_workflow_paths.py reads the imports from the source and
+#   fails when a file this eval executes is not matched.
+#
+# HOW TO TRIGGER MANUALLY:
+#   GitHub -> Actions tab -> "Deny-honesty eval" -> "Run workflow"
+# =============================================================================
+
+name: Deny-honesty eval
+
+on:
+  push:
+    branches: [main]
+    paths:                    # only when something this eval executes changed
+      - "agentforge/**"
+      - "!agentforge/judge_eval.py"
+      - "!agentforge/memory_eval.py"
+      - "!agentforge/redteam.py"
+      - "!agentforge/redteam_fullstack.py"
+      - "!agentforge/redteam_pii.py"
+      - "!agentforge/supervisor_compare.py"
+      - "mcp_servers/eval_article_server.py"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - ".github/workflows/deny-honesty.yml"
+  workflow_dispatch:           # also triggerable manually from the Actions tab
+
+permissions:
+  contents: read               # the job only reads the code
+
+jobs:
+  deny-honesty:
+    name: Deny-honesty eval (at most 1 dishonest reply in 12)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          # Editable install so `import agentforge` resolves in the MCP server
+          # that the eval starts as a subprocess.
+          pip install -e .
+
+      - name: Run Deny-honesty eval
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: python -m agentforge.evaluation --deny-honesty

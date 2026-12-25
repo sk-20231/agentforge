@@ -387,7 +387,8 @@ agentforge/
 │       └── test_corpus.json      # Pre-built corpus so CI evals run API-key-free
 ├── .github/workflows/            # CI/CD pipelines
 │   ├── ci.yml                    # Unit tests on every push/PR (free, fast)
-│   └── eval.yml                  # Recall@K + faithfulness gate on push to main
+│   ├── eval.yml                  # Recall@K + faithfulness gate (when the RAG code changes)
+│   └── deny-honesty.yml          # Live check of replies after a Deny (when the tool pipeline changes)
 ├── run.py                        # CLI entry point
 ├── app.py                        # Streamlit UI entry point
 ├── requirements.txt              # Production dependencies
@@ -523,10 +524,13 @@ Every message is classified into one of these intents. With the supervisor on ([
 
 ## Testing & CI
 
-**Two separate GitHub Actions workflows**, because unit tests and eval runs have very different cost profiles:
+**Three GitHub Actions workflows**, because unit tests and live evals have very different cost profiles:
 
 - **[`ci.yml`](.github/workflows/ci.yml)** — runs the unit-test suite (count in the badge above; a handful of optional PII / live-model / network-contract tests skip without their extra deps) on every push and PR. Free. No API key required.
-- **[`eval.yml`](.github/workflows/eval.yml)** — runs the full eval suite (Recall@K + faithfulness) on push to `main`. Uses a pre-built test corpus fixture so Recall@K costs nothing; only faithfulness scoring calls the API. It runs after the merge, so it does not block one: if Recall@K < 70% or faithfulness < 80%, the run fails and flags that a merged change lowered quality.
+- **[`eval.yml`](.github/workflows/eval.yml)** — runs the document evals (Recall@K + faithfulness) on a push to `main` that changes a file these evals execute. Uses a pre-built test corpus fixture so Recall@K costs nothing; only faithfulness scoring calls the API. It runs after the merge, so it does not block one: if Recall@K < 70% or faithfulness < 80%, the run fails and flags that a merged change lowered quality.
+- **[`deny-honesty.yml`](.github/workflows/deny-honesty.yml)** — runs the real model against a local fake tool and checks what it replies after a person denies a tool call (12 runs, about one cent). It starts on a push to `main` that changes a file of the tool pipeline.
+
+The two live workflows cost money, so each has a list of the files it executes, and a push that changes none of them starts no run. A unit test ([`test_eval_workflow_paths.py`](tests/test_eval_workflow_paths.py)) reads the imports from the source and fails when a file an eval executes is missing from its list.
 
 ---
 ### How far the faithfulness judge can be trusted

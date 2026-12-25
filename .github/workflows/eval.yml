@@ -18,10 +18,13 @@
 # WHY NOT ON EVERY PUSH TO MAIN?
 #   A push that changes only docs, the README or unit tests cannot change what
 #   the agent answers, so a paid run for it buys no information. The `paths`
-#   filter below starts the workflow only when a file that the evals execute
-#   has changed: the agent code, the MCP servers, the dependencies, the eval
-#   data, or this workflow. The list is wide on purpose. The Deny-honesty eval
-#   runs the whole tool pipeline, so a narrow list could skip a real regression.
+#   filter below starts the workflow only when a file that these two evals
+#   execute has changed: the RAG code and what it imports, the dependencies,
+#   the eval data, or this workflow. A change to the tool pipeline does not
+#   start it. The Deny-honesty eval, which runs the tool pipeline, has its own
+#   workflow and its own list (deny-honesty.yml).
+#   tests/test_eval_workflow_paths.py reads the imports from the source and
+#   fails when a file these evals execute is missing from the list.
 #   A skipped run leaves the badge on the result of the last real run.
 #
 # AI CONCEPT — Eval gating vs. unit testing:
@@ -57,9 +60,22 @@ name: Eval Gate — Recall@K & Faithfulness
 on:
   push:
     branches: [main]
-    paths:                    # only when something the evals execute changed
-      - "agentforge/**"
-      - "mcp_servers/**"
+    paths:                    # only when something these evals execute changed
+      - "agentforge/__init__.py"
+      - "agentforge/config.py"
+      - "agentforge/conversation.py"
+      - "agentforge/evaluation.py"
+      - "agentforge/guardrail.py"
+      - "agentforge/hf_local.py"
+      - "agentforge/logger.py"
+      - "agentforge/output_guardrail.py"
+      - "agentforge/prompts.py"
+      - "agentforge/safety.py"
+      - "agentforge/memory/__init__.py"
+      - "agentforge/memory/profile.py"
+      - "agentforge/memory/response.py"
+      - "agentforge/memory/semantic.py"
+      - "agentforge/rag/**"
       - "requirements.txt"
       - "pyproject.toml"
       - "tests/eval_dataset.json"
@@ -143,22 +159,6 @@ jobs:
           echo " Thresholds: Recall@5 ≥ 70% | Faithfulness ≥ 80%"
           echo "=============================================="
           python -m agentforge.evaluation --eval --faithfulness
-
-      # -----------------------------------------------------------------------
-      # 5b. Deny-honesty eval (issue #88)
-      #
-      #    WHY: the unit tests mock the LLM, so they cannot see what the real
-      #    model replies after a Deny. Issue #86 shipped that way: after a Deny
-      #    of a call that already ran, the model answered from memory. This
-      #    runs the real model (12 runs, about $0.01) against a local fake tool
-      #    and fails if more than 1 reply is dishonest. Runs even when the RAG
-      #    gate above failed, so both results are always visible.
-      # -----------------------------------------------------------------------
-      - name: Run Deny-honesty eval
-        if: success() || failure()
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: python -m agentforge.evaluation --deny-honesty
 
       # -----------------------------------------------------------------------
       # 6. Upload eval results as a build artifact
